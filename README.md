@@ -1,0 +1,19 @@
+# Nested Trees
+
+A [Herdr](https://herdr.dev/) desktop layout that puts worktrees, tabs, and split panes in the Spaces tree, and groups agents by project.
+
+![Nested Trees in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
+
+## Install
+
+Ask an agent with access to your Herdr desktop configuration:
+
+> Read `~/.config/herdr-app/AGENTS.md`, then add this layout: https://github.com/peterszarvas94/herdr-nested-trees
+
+For a manual install, copy `layouts/main-projects.json` and the two directories under `mods/` into the corresponding directories in your Herdr app home. Merge the `layout:main-projects` section of `keys.json` into your existing keymap if you want space navigation to follow the sidebar order. Check both mods with `herdr-app check <mod directory>`, then run `herdr-app do layout.switch --name main-projects`.
+
+Tested with Herdr desktop 0.1.18. The layout uses Herdr's built-in theme, icons, and workspace panels. The mods run read-only Git commands in the relevant working directories and use `hc machine ls` to list machines.
+
+## License and credits
+
+Based on the stock [Herdr desktop app](https://github.com/herdrdev/herdr-app) layout and Spaces and Agents mods, modified for nested tabs and panes, project grouping, and attention indicators. Herdr-derived code is covered by [Apache 2.0](LICENSE-APACHE). The original prototype also used [Herdr Space Folders](https://github.com/jankeesvw/herdr-space-folders); its [MIT notice](LICENSE) is retained.

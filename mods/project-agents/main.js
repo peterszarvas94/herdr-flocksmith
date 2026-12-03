@@ -1,3 +1,4 @@
+// Modified from Herdr's stock Agents mod to group agents by repository.
 // Agents grouped by project (the git repo they work in, worktrees with their repo),
 // by space, or by priority; parents take their most urgent sub-agent's place.
 

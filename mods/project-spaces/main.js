@@ -1,3 +1,4 @@
+// Modified from Herdr's stock Spaces mod to show foldable worktree, tab, and pane trees.
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
