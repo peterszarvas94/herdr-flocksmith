@@ -12,7 +12,7 @@ Ask an agent with access to your Herdr desktop configuration:
 Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/peterszarvas94/herdr-nested-trees
 ```
 
-For a manual install, copy `layouts/main-projects.json` and the two directories under `mods/` into the corresponding directories in your Herdr app home. Merge the `layout:main-projects` section of `keys.json` into your existing keymap if you want space navigation to follow the sidebar order. Check both mods with `herdr-app check <mod directory>`, then run `herdr-app do layout.switch --name main-projects`.
+For a manual install, copy `layouts/main-projects.json` and the directories under `mods/` into the corresponding directories in your Herdr app home. Merge the `layout:main-projects` section of `keys.json` into your existing keymap if you want space navigation to follow the sidebar order. Check the mods with `herdr-app check <mod directory>`, then run `herdr-app do layout.switch --name main-projects`.
 
 Tested with Herdr desktop 0.1.18. The layout uses Herdr's built-in theme, icons, and workspace panels. The mods run read-only Git commands in the relevant working directories and use `hc machine ls` to list machines.
 
@@ -23,6 +23,10 @@ Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon
 For icons with a transparent background, the menu's **Icon background** swatches put a light, dark, or colored tile behind the icon. Without an icon, the swatches set the avatar's color from Herdr's six.
 
 Worktrees share their project's icon. Herdr stores a thumbnail locally, so the repository is untouched.
+
+## Context menus
+
+Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set its sidebar title yourself, or **Regenerate title** to have the agent write it. A pulsing ellipsis appears beside the current title during regeneration. OpenCode uses its built-in title agent. Other agents get a title request when idle. Right-click a space to open a terminal tab or copy its folder path.
 
 ## License and credits
 

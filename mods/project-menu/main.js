@@ -1,0 +1,147 @@
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { closeOverlay, hc, keys, openOverlay, props, run, shared, terminals, theme } from "herdr";
+
+function worktree(space, action) {
+  openOverlay({
+    mod: "worktree",
+    kind: "dialog",
+    width: action === "open" ? 560 : 440,
+    height: action === "open" ? 480 : 260,
+    props: { space, action },
+  });
+}
+
+function items(p) {
+  if (p.terminal) {
+    return [
+      { label: "Rename", icon: "square-pen", apply: () => openOverlay({
+        mod: "project-menu", kind: "dialog", width: 380, props: { rename: p.terminal },
+      }) },
+      { label: "Regenerate title", icon: "file-text", command: `project-spaces.regenerate:${p.terminal}` },
+    ];
+  }
+  if (!p.space) return [];
+  const { space, git, linked, folder } = p;
+  return [
+    { label: "Rename", icon: "square-pen", command: "space.rename", args: { id: space } },
+    { label: "New tab", icon: "plus", command: "tab.new", args: folder ? { space, folder } : { space } },
+    ...(git ? [
+      { label: "New worktree", icon: "git-branch", apply: () => worktree(space, "new") },
+      { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
+    ] : []),
+    ...(linked ? [{ label: "Remove worktree", icon: "git-branch", apply: () => worktree(space, "remove") }] : []),
+    ...(folder ? [{ label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
+    { label: "Close", icon: "x", command: "space.close", args: { id: space }, separator: true },
+  ];
+}
+
+export default class ProjectMenu extends View {
+  init(_props, cx) {
+    const { rename } = props() ?? {};
+    if (rename) {
+      const terminal = terminals().find((t) => t.address === rename);
+      const value = terminal?.labels?.["nested-trees.title"] || terminal?.title?.replace(/^OC \| /, "") || "";
+      this.input = InputState.new({ value, placeholder: "Title" });
+      this.input.set_selected_range({ start: 0, end: value.length });
+      this.input.on("change", (_e, cx) => cx.notify());
+      this.input.on("submit", (_e, cx) => this.saveTitle(cx));
+      this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
+      this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
+      this.input.focus();
+      // The context menu gives up focus after the dialog is opened.
+      cx.timer.after(600, () => this.input.focus());
+      return;
+    }
+    this.selected = 0;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+  }
+
+  choose(item, cx) {
+    if (!item) return;
+    if (item.command) {
+      closeOverlay(props().overlay);
+      run(item.command, item.args);
+    } else {
+      // Capture the overlay before an action opens another one.
+      const { overlay } = props();
+      item.apply(cx);
+      closeOverlay(overlay);
+    }
+  }
+
+  saveTitle(cx) {
+    const title = this.input.value().trim();
+    if (!title || this.savingTitle) return;
+    const { rename, overlay } = props();
+    if (shared("nested-trees.regenerating")?.includes(rename)) {
+      this.titleError = "Wait for regeneration to finish.";
+      cx.notify();
+      return;
+    }
+    this.savingTitle = true;
+    this.titleError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const result = await hc(["label", rename, `nested-trees.title=${title}`]);
+        if (result.code !== 0) throw new Error();
+        closeOverlay(overlay);
+      } catch {
+        this.titleError = "Couldn’t save the title.";
+        this.savingTitle = false;
+        cx.notify();
+      }
+    });
+  }
+
+  renameDialog(t) {
+    const canSave = Boolean(this.input.value().trim()) && !this.savingTitle;
+    const button = (id, label, primary) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
+      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().child(label);
+    return v_flex().w_full().p(18).gap(12).bg(t.popover).text_color(t.foreground)
+      .child(div().text_size(15).font_semibold().child("Rename title"))
+      .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(this.inputFocused ? t.accent : t.input)
+        .bg(t.background).text_size(12.8).text_color(t.foreground))
+      .when(Boolean(this.titleError), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.titleError)))
+      .child(h_flex().gap(8).justify_end()
+        .child(button("rename-cancel", "Cancel", false).cursor_pointer().hover((s) => s.opacity(0.88))
+          .on_click(() => closeOverlay(props().overlay)))
+        .child(button("rename-save", this.savingTitle ? "Saving…" : "Save", true)
+          .when(!canSave, (el) => el.opacity(0.5))
+          .when(canSave, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88))
+            .on_click((_e, cx) => this.saveTitle(cx)))));
+  }
+
+  render() {
+    const t = theme();
+    if (this.input) return this.renameDialog(t);
+    const list = items(props() ?? {});
+    const shortcuts = keys();
+    return v_flex().id("project-menu").track_focus(this.handle)
+      .w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") return closeOverlay(props().overlay);
+        if (!list.length) return;
+        if (e.key === "down") this.selected = (this.selected + 1) % list.length;
+        else if (e.key === "up") this.selected = (this.selected + list.length - 1) % list.length;
+        else if (e.key === "enter") return this.choose(list[this.selected], cx);
+        else return;
+        cx.notify();
+      })
+      .children(list.map((item, index) => v_flex()
+        .when(item.separator, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+        .child(h_flex().id(`project-menu-${index}`).h(31).px(8).gap(9).rounded(7).items_center()
+          .text_color(t.foreground)
+          .when(index === this.selected, (el) => el.bg(t.selected))
+          .hover((el) => el.bg(t.hover))
+          .on_click((_e, cx) => this.choose(item, cx))
+          .child(svg(`mods/workspace-chrome/${item.icon}.svg`).size(14).flex_none().text_color(t.muted))
+          .child(div().flex_1().child(item.label))
+          .child(div().text_size(11).text_color(t.dim).child(
+            shortcuts.find((binding) => binding.section === "global" && binding.action === item.command)?.keys ?? "",
+          )))));
+  }
+}
