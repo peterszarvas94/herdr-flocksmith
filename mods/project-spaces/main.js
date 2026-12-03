@@ -8,6 +8,9 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
 import { ProjectIconPicker, ProjectIconMenu, projectIcon, iconTile, iconBackground } from "./project-icons.js";
+import { regenerateTitle } from "./agent-title.js";
+
+const REGENERATING = "nested-trees.regenerating";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -159,9 +162,16 @@ export default class Spaces extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.spaceFolded = new Set(JSON.parse(localStorage.getItem("spaces.folded") ?? "[]")); } catch { this.spaceFolded = new Set(); }
     this.seen = [];
+    this.titleRequests = new Set();
+    // A previous app process may have exited with a title request in flight.
+    if (shared(REGENERATING)?.length) setShared(REGENERATING, []);
     cx.spawn(async (cx) => {
       for (;;) {
-        const command = String(await nextCommand()).split(".").pop();
+        const command = await nextCommand();
+        if (command.startsWith("regenerate:")) {
+          this.startTitleRequest(command.slice("regenerate:".length), cx);
+          continue;
+        }
         if (command === "next" || command === "prev") this.step(command === "next" ? 1 : -1);
         cx.notify();
       }
@@ -170,6 +180,28 @@ export default class Spaces extends View {
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
+  }
+
+  startTitleRequest(address, cx) {
+    const pending = shared(REGENERATING) ?? [];
+    if (pending.includes(address)) return;
+    this.titleRequests.add(address);
+    setShared(REGENERATING, [...pending, address]);
+    cx.spawn(async () => {
+      try {
+        await regenerateTitle(address);
+      } finally {
+        if (this.titleRequests.delete(address)) {
+          setShared(REGENERATING, (shared(REGENERATING) ?? []).filter((id) => id !== address));
+        }
+      }
+    });
+  }
+
+  close() {
+    if (!this.titleRequests?.size) return;
+    setShared(REGENERATING, (shared(REGENERATING) ?? []).filter((id) => !this.titleRequests.has(id)));
+    this.titleRequests.clear();
   }
 
   checkNew(cx) {
@@ -364,9 +396,10 @@ export default class Spaces extends View {
     });
   }
 
-  menu(w) {
+  menu(w, g) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 260,
+      props: { space: w.id, git: Boolean(g), linked: g?.linked ?? false, folder: place(w, panes()) } });
   }
 
   step(direction) {
@@ -618,7 +651,7 @@ export default class Spaces extends View {
         } else if (from === w.id) run("space.select", { id: w.id });
         cx.notify();
       })
-      .on_mouse_down("right", () => this.menu(w))
+      .on_mouse_down("right", () => this.menu(w, g))
       .when(tree, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], rowHeight({ tree }), t)))
       .child(
         h_flex()
@@ -677,6 +710,7 @@ export default class Spaces extends View {
     const H = 24;
     let index = offset;
     const line = (id, left, lines, p, name, more, status, on, go, fold = null) => {
+      const regenerating = this.regenerating.has(p?.terminal);
       if (on) this.activeAt = index;
       index++;
       return h_flex()
@@ -694,10 +728,17 @@ export default class Spaces extends View {
         .when(on, (el) => el.bg(t.raised))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { cx.stop_propagation(); go(); })
+        .when(p?.terminal && p.program?.agent, (el) => el.on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { terminal: p.terminal } });
+        }))
         .children(guides(lines, H, t))
         .child(p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim))
         .child(div().flex_shrink(0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
-        .when(Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${more}`)))
+        .when(regenerating, (el) => el.child(div().flex_none().loop("opacity", { from: 1, to: 0.55, period: 900 })
+          .child(svg("mods/project-spaces/title-pending.svg").size(14).text_color(t.working))))
+        .when(Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim)
+          .child(regenerating ? more : `· ${more}`)))
         .when(!more, (el) => el.child(div().flex_1()))
         .when(status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
         .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
@@ -714,7 +755,9 @@ export default class Spaces extends View {
       const goTab = () => (lead ? run("pane.focus", { pane: lead.pane }) : run("tab.select", { id: tab.id }));
       if (mine.length <= 1) {
         const { name, more } = lead ? paneText(lead, w.name) : { name: tab.name, more: null };
-        return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, tab.named ? name : more, status, shown, goTab)];
+        const title = lead?.program?.agent && this.agentTitles.get(lead.terminal);
+        const detail = tab.named && lead?.program?.key !== "opencode" ? name : more;
+        return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, title || detail, status, shown, goTab)];
       }
       const tabKey = `tab-${tab.id}`;
       const open = !this.spaceFolded.has(tabKey);
@@ -725,13 +768,14 @@ export default class Spaces extends View {
           const { name, more } = paneText(p, w.name);
           const lines = [...outer, ...(end ? [] : [{ x: own }]), { x: pad + 6, tick: 10, end: k === mine.length - 1 }];
           const paneStatus = this.blocked.has(p.terminal) ? "blocked" : p.status;
-          return line(`pane-${p.pane}`, pad + 20, lines, p, name, more, paneStatus, shown && p.focused, () => run("pane.focus", { pane: p.pane }));
+          const title = p.program?.agent && this.agentTitles.get(p.terminal);
+          return line(`pane-${p.pane}`, pad + 20, lines, p, name, title || more, paneStatus, shown && p.focused, () => run("pane.focus", { pane: p.pane }));
         }) : []),
       ];
     });
   }
 
-  compact({ w, i }, t) {
+  compact({ w, i, g }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -743,6 +787,7 @@ export default class Spaces extends View {
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
+      .on_mouse_down("right", () => this.menu(w, g))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
@@ -765,7 +810,10 @@ export default class Spaces extends View {
     }
     if (changed) setShared("space.colors", kept);
     this.panesByTab = new Map();
-    this.blocked = blockedTerminals(terminals());
+    const all = terminals();
+    this.blocked = blockedTerminals(all);
+    this.regenerating = new Set(shared(REGENERATING) ?? []);
+    this.agentTitles = new Map(all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
     this.blockedTabs = new Set();
     if (!collapsed) {
       for (const pane of panes()) {
