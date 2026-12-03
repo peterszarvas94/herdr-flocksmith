@@ -6,7 +6,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand } from "herdr";
+import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
+import { ProjectIconPicker, ProjectIconMenu, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -124,6 +125,15 @@ function programIcon(p, t) {
 
 export default class Spaces extends View {
   init(_props, cx) {
+    const options = props();
+    if (options?.projectIconMenu) {
+      this.iconMenu = new ProjectIconMenu(options, cx);
+      return;
+    }
+    if (options?.projectIconPicker) {
+      this.iconPicker = new ProjectIconPicker(options, cx);
+      return;
+    }
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -322,7 +332,7 @@ export default class Spaces extends View {
       );
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const info = { name, top, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -542,6 +552,26 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
+  avatar(w, g, fill, t, tree) {
+    const project = g?.repo ?? JSON.stringify([w.machine, "space", w.id]);
+    const icon = projectIcon(project);
+    return h_flex().id(`project-icon-${w.id}`).size(18).flex_none()
+      .rounded(5).overflow_hidden().items_center().justify_center()
+      .when(!tree && !icon, (el) => el.bg(fill))
+      .text_size(10.5).font_bold().text_color("#ffffff")
+      .tooltip("Right-click for icon and color")
+      .on_mouse_down("right", (_event, cx) => {
+        cx.stop_propagation();
+        openOverlay({
+          mod: "project-spaces", kind: "popup", width: 264, height: 260,
+          props: { projectIconMenu: true, project, space: w.id, tree, label: g?.name || w.name, root: g?.top, folder: place(w, panes()), machine: w.machine, fill },
+        });
+      })
+      .child(icon ? iconTile(icon, iconBackground(project), fill, 18) : tree
+        ? svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)
+        : spaceAvatar(w.name));
+  }
+
   row({ w, i, g, tree, last, status, kids }, t) {
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
@@ -594,8 +624,8 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .when(tree, el => el.pl(27).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
+          .when(tree, el => el.pl(27))
+          .child(this.avatar(w, g, fill, t, tree))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           .when(w.tabs.length > 0 || kids > 0, (el) => el.child(this.foldButton(w.id, open, tree ? this.spaceStatus(w) : status, t))),
@@ -718,6 +748,8 @@ export default class Spaces extends View {
   }
 
   render() {
+    if (this.iconMenu) return this.iconMenu.render();
+    if (this.iconPicker) return this.iconPicker.render();
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];

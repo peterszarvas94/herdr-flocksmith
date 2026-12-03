@@ -14,6 +14,14 @@ For a manual install, copy `layouts/main-projects.json` and the two directories 
 
 Tested with Herdr desktop 0.1.18. The layout uses Herdr's built-in theme, icons, and workspace panels. The mods run read-only Git commands in the relevant working directories and use `hc machine ls` to list machines.
 
+## Project icons
+
+Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon**, and its colors. In the picker, choose a repository image, or type a path starting with `~/` or `/` to browse folders on the project's machine. **Search subfolders** finds every image below the current folder, skipping `node_modules` and anything git ignores. PNG, SVG, ICO, JPEG, WebP, and GIF are supported. The machine that holds the image needs ImageMagick (`magick`), and `rsvg-convert` for SVG.
+
+For icons with a transparent background, the menu's **Icon background** swatches put a light, dark, or colored tile behind the icon. Without an icon, the swatches set the avatar's color from Herdr's six.
+
+Worktrees share their project's icon. Herdr stores a thumbnail locally, so the repository is untouched.
+
 ## License and credits
 
 Based on the stock [Herdr desktop app](https://github.com/herdrdev/herdr-app) layout and Spaces and Agents mods, modified for nested tabs and panes, project grouping, and attention indicators. Herdr-derived code is covered by [Apache 2.0](LICENSE-APACHE). The original prototype also used [Herdr Space Folders](https://github.com/jankeesvw/herdr-space-folders); its [MIT notice](LICENSE) is retained.
