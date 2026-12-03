@@ -294,8 +294,9 @@ export default class Agents extends View {
     const byProject = sort.id === "project";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
-    const rankOf = (a) => urgency.get(a.address);
+    const mostUrgent = (a) => Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)));
+    const urgency = new Map(list.map((a) => [a.address, mostUrgent(a)]));
+    const rankOf = (a) => urgency.get(a.address) ?? mostUrgent(a);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
@@ -337,7 +338,8 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
-        .when(!open, (el) => el.child(String(subs.length)));
+        .when(!open && top === "blocked", (el) => el.child(this.status(t, { status: top })))
+        .when(!open && top !== "blocked", (el) => el.child(String(subs.length)));
     };
 
     // A row reads "space \u00b7 detail": the detail is a tab someone named or the
@@ -473,7 +475,7 @@ export default class Agents extends View {
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
       const open = !this.folded.has(g.id);
-      const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
+      const top = SECTION_STATUS[Math.max(...g.members.map(rankOf))];
       return h_flex()
         .id(g.id)
         .px(8)
@@ -493,7 +495,7 @@ export default class Agents extends View {
         .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
-        .when(!open && !byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+        .when(!open && !byPriority && top, (el) => el.child(this.status(t, { status: top })))
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim));
     };
     // agent.next / agent.prev follow the list as drawn.

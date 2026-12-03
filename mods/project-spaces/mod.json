@@ -1,8 +1,8 @@
 {
   "place": "none",
-  "title": "Space folders",
+  "title": "Project spaces",
   "cloned_from": {
-    "name": "space-folders",
+    "name": "spaces",
     "version": "0.1.18"
   }
 }
