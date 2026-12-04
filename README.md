@@ -20,6 +20,12 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 Open **Settings → Look** while flocksmith is active. Turn **Agents panel** off to give Spaces the full sidebar list area. Turn **Spaces tree** off for a flat list, or **Keep empty projects** off to hide projects without open worktrees. Project and worktree icons, Git controls, agent organization, and sidebar actions have their own switches. All are on by default.
 
+## Project groups
+
+The **Spaces** tree can put several repositories under one collapsible heading per machine. The included **GEMS** group labels worktrees **Backend** or **Frontend**. Use each worktree’s own menu for Git actions. Right-click the group heading to change its icon or background independently of its member repos.
+
+Edit `project_groups` in the `project-spaces` block’s `content.props` in `layouts/main-projects.json`. Each group has a stable `id` (used to save its icon), a `label`, and a `members` list. Set each member’s `label` and `commonDir` to the output of `git rev-parse --path-format=absolute --git-common-dir` in that repo. The GEMS entries use the original checkout paths; substitute your paths if they differ. Omit `machine` to match that path on any machine, set it to `null` for this computer only, or use a Herdr machine name.
+
 ## Project icons
 
 Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon**, and its colors. In the picker, choose a repository image, or type a path starting with `~/` or `/` to browse folders on the project's machine. **Search subfolders** finds every image below the current folder, skipping `node_modules` and anything git ignores. PNG, SVG, ICO, JPEG, WebP, and GIF are supported. The machine that holds the image needs ImageMagick (`magick`), and `rsvg-convert` for SVG.
