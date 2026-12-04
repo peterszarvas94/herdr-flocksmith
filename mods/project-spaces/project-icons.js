@@ -1,7 +1,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar } from "gpui-base";
 import { appHome, closeOverlay, exec, openOverlay, pickFiles, setShared, shared, theme } from "herdr";
-import { removeProjectFolder } from "./project-folders.js";
 
 const KEY = "project-spaces.icons";
 const DIRECTORY = "data/project-spaces/icons";
@@ -71,26 +70,13 @@ export class ProjectIconMenu {
 
   items() {
     const icon = projectIcon(this.options.project);
-    const { folderId, overlay } = this.options;
     return [
-      ...(folderId ? [["Rename folder…", "square-pen", () => {
-        closeOverlay(overlay);
-        openOverlay({ mod: "project-spaces", kind: "dialog", width: 360, props: { projectFolderEditor: true, folderId } });
-      }]] : []),
-      ...(!this.options.hideIcons ? [["Change icon…", "square-pen", () => {
+      ["Change icon…", "square-pen", () => {
         closeOverlay(this.options.overlay);
         const { overlay, projectIconMenu, ...rest } = this.options;
         openOverlay({ mod: "project-spaces", kind: "dialog", width: 560, height: 480, props: { ...rest, projectIconPicker: true } });
-      }]] : []),
-      ...(icon && !this.options.hideIcons ? [["Remove icon", "x", () => { setIcon(this.options.project, null); closeOverlay(this.options.overlay); }]] : []),
-      ...(folderId ? [["Delete folder", "x", () => {
-        removeProjectFolder(folderId);
-        setIcon(this.options.project, null);
-        const colors = { ...shared(GROUP_COLOR_KEY) };
-        delete colors[this.options.project];
-        setShared(GROUP_COLOR_KEY, colors);
-        closeOverlay(overlay);
-      }]] : []),
+      }],
+      ...(icon ? [["Remove icon", "x", () => { setIcon(this.options.project, null); closeOverlay(this.options.overlay); }]] : []),
     ];
   }
 
@@ -99,7 +85,7 @@ export class ProjectIconMenu {
     const { project, label } = this.options;
     const icon = projectIcon(project);
     const list = this.items();
-    const choices = this.options.hideIcons ? [] : Object.keys(icon ? BACKGROUNDS : PALETTE);
+    const choices = icon ? Object.keys(BACKGROUNDS) : Object.keys(PALETTE);
     const selected = icon ? iconBackground(project) : avatarColor(this.options);
     const swatch = (value) => {
       const on = selected === value;
