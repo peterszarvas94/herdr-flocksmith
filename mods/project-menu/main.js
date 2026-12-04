@@ -61,6 +61,7 @@ function items(p) {
     return [
       { label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(p.worktreeFolder) },
       ...(p.branch ? [{ label: "Copy worktree branch", icon: "git-branch", apply: (cx) => cx.write_to_clipboard(p.branch) }] : []),
+      { label: "Close", icon: "x", command: "space.close", args: { id: p.space }, separator: true },
     ];
   }
   if (!p.space) return [];
