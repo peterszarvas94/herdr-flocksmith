@@ -1,5 +1,5 @@
 // Modified from Herdr's stock Spaces mod to show foldable worktree, tab, and pane trees.
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
+// Workspace spaces: stable colored avatars, worktrees under their project,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
@@ -367,9 +367,15 @@ export default class Spaces extends View {
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
         exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       );
+      let main = top;
+      if (repo !== `${top}/.git`) {
+        const worktrees = await exec("git", ["worktree", "list", "--porcelain", "-z"], { cwd, on });
+        const first = worktrees.code === 0 && worktrees.stdout.split("\0", 1)[0];
+        main = first && first.startsWith("worktree ") ? first.slice(9) : null;
+      }
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, top, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const info = { name, top, main, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: main !== top };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -401,10 +407,14 @@ export default class Spaces extends View {
     });
   }
 
-  menu(w, g) {
+  menu({ w, g, project, main, kids }) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "project-menu", kind: "popup", width: 250, height: 260,
-      props: { space: w.id, git: Boolean(g), linked: g?.linked ?? false, folder: place(w, panes()) } });
+    openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260,
+      props: project ? { project, main, empty: !kids } : { space: w.id, git: Boolean(g), linked: g?.linked ?? false, folder: place(w, panes()) } });
+  }
+
+  openMain(project) {
+    run("space.new", { name: project.named ? project.name : "", folder: project.folder, machine: project.machine ?? "" });
   }
 
   step(direction) {
@@ -418,27 +428,77 @@ export default class Spaces extends View {
     }
   }
 
-  // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
-    const sp = spaces(), ps = panes();
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }))
-      .filter((r) => this.shown.has(r.w.id));
-    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => this.options.spaces_tree !== false && r.g?.linked && mains.has(r.g.repo);
+  // The project outlives its spaces. Use Git's common directory and machine to
+  // group them, even when the only open space is a linked worktree.
+  ordered(sp, ps, colors, stored, collapsed) {
+    const tree = !collapsed && this.options.spaces_tree !== false;
+    const list = sp.flatMap((w, i) => {
+      const key = where(w, ps);
+      if (!this.shown.has(w.id) && !(key in this.git) && Date.now() - (this.born[w.id] ??= Date.now()) <= 1500) return [];
+      this.shown.add(w.id);
+      return [{ w, i, g: this.git[key] }];
+    });
+    const projects = { ...stored };
+    const groups = new Map();
+    const roots = [];
+    for (const row of list) {
+      const { w, g } = row;
+      const known = g ? stored[g.repo] : Object.values(stored)
+        .find((project) => project.machine === w.machine && project.folder === w.folder);
+      const repo = g?.repo ?? known?.repo;
+      if (!g?.main && !known) { roots.push(row); continue; }
+      if (!groups.has(repo)) {
+        const group = { repo, rows: [], main: null };
+        groups.set(repo, group);
+        roots.push(group);
+      }
+      const group = groups.get(repo);
+      group.rows.push(row);
+      if (!g?.linked) group.main ??= row;
+    }
+    if (this.options.keep_empty_projects !== false) {
+      const inactive = Object.values(stored).filter(({ repo }) => !groups.has(repo)).sort((a, b) => a.index - b.index);
+      for (const { repo, index } of inactive) {
+        roots.splice(index, 0, { repo, rows: [], main: null });
+      }
+    }
+    const header = (project, i, rows, main) => {
+      const { repo, name, folder, machine } = project;
+      const w = { id: `project-${repo}`, name, folder, machine, tabs: [] };
+      const status = ["blocked", "done", "working"].find((state) => rows.some(({ w }) => this.spaceStatus(w) === state));
+      return { w, i, project, main: main?.w.id, kids: rows.length, status };
+    };
     const out = [];
-    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
-    for (const r of list) {
-      if (nested(r)) continue;
-      const repo = r.g?.repo;
-      const kids = repo && !r.g.linked && !placed.has(repo)
-        ? list.filter((k) => nested(k) && k.g.repo === repo) : [];
-      if (kids.length) placed.add(repo);
-      const status = ["blocked", "done", "working"].find((state) =>
-        [r, ...kids].some(({ w }) => this.spaceStatus(w) === state));
-      out.push({ ...r, tree: false, kids: kids.length, status });
-      kids.forEach((k, n) => out.push({ ...k, tree: true, parent: r.w.id, last: n === kids.length - 1 }));
+    for (const [index, root] of roots.entries()) {
+      if (!root.rows) { out.push(root); continue; }
+      const { repo, rows, main } = root;
+      const lead = main ?? rows[0];
+      const known = stored[repo];
+      const project = lead ? {
+        repo,
+        name: main?.w.named ? main.w.name : (lead.g?.name ?? known?.name ?? lead.w.name),
+        named: main ? main.w.named : (known?.named ?? false),
+        folder: lead.g?.main ?? known.folder,
+        machine: lead.w.machine,
+        color: known?.color ?? colors[lead.w.id] ?? "ansi6",
+        index,
+      } : known;
+      if (!main && known?.named) project.name = known.name;
+      projects[repo] = project;
+      if (!rows.length) { out.push(header(project, index, rows, main)); continue; }
+      if (!tree) continue;
+      const parent = header(project, index, rows, main);
+      out.push(parent);
+      const children = main ? [main, ...rows.filter((row) => row !== main)] : rows;
+      children.forEach((row, i) => out.push({
+        ...row, tree: true, parent: parent.w.id, last: i === children.length - 1,
+        label: row === main ? "Main worktree" : row.w.name,
+      }));
+    }
+    if (JSON.stringify(projects) !== JSON.stringify(stored)) setShared("flocksmith.projects", projects);
+    if (!tree) {
+      for (const row of out.filter(({ project }) => project)) list.splice(row.i, 0, row);
+      return list;
     }
     return out;
   }
@@ -466,21 +526,20 @@ export default class Spaces extends View {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
-    const rows = this.ordered();
+  grouped(rows, t, collapsed) {
     this.focusMoved = this.revealFocus(rows);
     this.seen = [];
     const draw = (rows, offset, machineFolded = false) => {
       const items = [];
       for (const r of rows) {
         const hidden = machineFolded || (!collapsed && this.spaceFolded.has(r.parent));
-        this.seen.push({ id: r.w.id, shown: !hidden });
+        if (!r.project) this.seen.push({ id: r.w.id, shown: !hidden });
         if (hidden) continue;
         if (r.w.active) this.activeAt = offset + items.length;
         if (collapsed) items.push(this.compact(r, t));
         else {
           items.push(this.row(r, t));
-          if (this.options.spaces_tree !== false) items.push(...this.contents(r, t, offset + items.length));
+          if (!r.project && this.options.spaces_tree !== false) items.push(...this.contents(r, t, offset + items.length));
         }
       }
       return items;
@@ -537,7 +596,7 @@ export default class Spaces extends View {
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-          .when(this.options.spaces_tree !== false && folded && mine.some(({ w }) => this.spaceStatus(w) === "blocked"),
+           .when(this.options.spaces_tree !== false && folded && mine.some(({ w, status }) => (status ?? this.spaceStatus(w)) === "blocked"),
             (el) => el.child(needsYou(t)))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
@@ -602,7 +661,7 @@ export default class Spaces extends View {
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
       .flex_auto()
-      .min_w(where ? SIDE_MIN : 0)
+      .min_w(where && !tree ? SIDE_MIN : 0)
       .gap(5)
       .justify_end()
       .items_center()
@@ -620,12 +679,12 @@ export default class Spaces extends View {
           .on_click((_e, cx) => this.pull(g, on, cx)).child(`\u2193${g.behind}`))));
   }
 
-  avatar(w, g, fill, t, tree) {
+  avatar(w, g, fill, t, tree, group) {
     const tile = h_flex().size(18).flex_none().items_center().justify_center();
     if (this.options.project_icons !== false && tree) {
       return tile.child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim));
     }
-    const project = g?.repo ?? JSON.stringify([w.machine, "space", w.id]);
+    const project = group?.repo ?? g?.repo ?? JSON.stringify([w.machine, "space", w.id]);
     const icon = this.options.project_icons === false ? null : projectIcon(project);
     return tile.id(`project-icon-${w.id}`).rounded(5).overflow_hidden()
       .when(!icon, (el) => el.bg(fill))
@@ -634,18 +693,19 @@ export default class Spaces extends View {
         cx.stop_propagation();
         openOverlay({
           mod: "project-spaces", kind: "popup", width: 264, height: 260,
-          props: { projectIconMenu: true, project, space: w.id, label: g?.name || w.name, root: g?.top, folder: place(w, panes()), machine: w.machine, fill },
+          props: { projectIconMenu: true, project, grouped: Boolean(group), space: w.id, label: g?.name || w.name, root: group?.folder ?? g?.top, folder: group?.folder ?? place(w, panes()), machine: w.machine, fill },
         });
       }))
       .child(icon ? iconTile(icon, iconBackground(project), fill, 18) : spaceAvatar(w.name));
   }
 
-  row({ w, i, g, tree, last, status, kids }, t) {
+  row(row, t) {
+    const { w, i, g, tree, last, status, kids, project, label = w.name } = row;
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
-    const color = this.options.project_icons === false ? SPACE_COLORS[i % SPACE_COLORS.length] : colors[w.id] ?? "ansi6";
+    const color = this.options.project_icons === false ? SPACE_COLORS[i % SPACE_COLORS.length] : project?.color ?? colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     return v_flex()
       .relative()
@@ -663,7 +723,10 @@ export default class Spaces extends View {
           .when(fromIndex < i, line => line.bottom(0))
           .when(fromIndex > i, line => line.top(0)),
       ))
-      .on_mouse_down("left", () => {
+      .when(project, (el) => el.cursor_pointer()
+        .when(!kids, (el) => el.tooltip("Open main worktree"))
+        .on_click((_e, cx) => kids ? this.toggleFold(w.id, cx) : this.openMain(project)))
+      .when(!project, (el) => el.on_mouse_down("left", () => {
         this.pressed = w.id;
         this.over = w.id;
       })
@@ -685,23 +748,32 @@ export default class Spaces extends View {
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
         } else if (from === w.id) run("space.select", { id: w.id });
         cx.notify();
-      })
-      .on_mouse_down("right", () => this.menu(w, g))
+      }))
+      .on_mouse_down("right", () => this.menu(row))
       .when(tree, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], rowHeight({ tree }), t)))
       .child(
         h_flex()
           .gap(9)
           .items_center()
           .when(tree, el => el.pl(27))
-          .child(this.avatar(w, g, fill, t, tree))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, w, t) : div().flex_1())
+          .child(this.avatar(w, g, fill, t, tree, project))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(project && !kids ? t.muted : t.foreground)
+            .when(tree, (el) => el.flex_shrink(0).max_w(130)).child(label))
+          .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t) : div().flex_1())
           .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),
-            (el) => el.child(this.foldButton(w.id, open, tree ? this.spaceStatus(w) : status, t))),
+            (el) => el.child(this.foldButton(w.id, open, project ? status : this.spaceStatus(w), t))),
       );
   }
 
-  // Folds a space's tabs and worktrees. Presses stop here so the row doesn't drag or select.
+  toggleFold(id, cx) {
+    if (!this.spaceFolded.delete(id)) this.spaceFolded.add(id);
+    localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
+    this.pressed = null;
+    this.over = null;
+    cx.notify();
+  }
+
+  // Presses stop here so the row doesn't drag or select.
   foldButton(id, open, status, t) {
     return h_flex()
       .id(`fold-${id}`)
@@ -717,11 +789,7 @@ export default class Spaces extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => {
         cx.stop_propagation();
-        open ? this.spaceFolded.add(id) : this.spaceFolded.delete(id);
-        localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
-        this.pressed = null;
-        this.over = null;
-        cx.notify();
+        this.toggleFold(id, cx);
       })
       // Folded, it still says when something in it needs you.
       .when(!open && status === "blocked", (el) => el.child(needsYou(t)))
@@ -731,12 +799,12 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
   }
 
-  // A space's tabs, then (as rows of their own, see row) its worktrees with
-  // their tabs, joined by tree lines. A tab with several panes lists them
-  // under it; a tab with one shows that pane's program. Click goes there.
+  // A tab with several panes lists them under it; a tab with one shows
+  // that pane's program. Click goes there.
   contents(r, t, offset) {
     const { w, tree } = r;
     if (this.spaceFolded.has(w.id)) return [];
+    const checkout = tree && r.g ? base(r.g.top) : w.name;
     const byTab = this.panesByTab ?? new Map();
     const P = 8; // Space row padding.
     // The space's line runs under its avatar (P+9); a worktree's under its branch mark (P+33).
@@ -785,12 +853,11 @@ export default class Spaces extends View {
       const lead = mine.find((p) => p.focused) ?? mine[0];
       const shown = w.active && tab.active;
       const status = this.blockedTabs.has(tab.id) ? "blocked" : tab.status;
-      // The last child of its parent: the last tab, unless the space has worktrees below.
-      const end = n === w.tabs.length - 1 && (tree || !r.kids);
+      const end = n === w.tabs.length - 1;
       const tabLines = [...outer, { x: own, tick: pad - own - 4, end }];
       const goTab = () => (lead ? run("pane.focus", { pane: lead.pane }) : run("tab.select", { id: tab.id }));
       if (mine.length <= 1) {
-        const { name, more } = lead ? paneText(lead, w.name) : { name: tab.name, more: null };
+        const { name, more } = lead ? paneText(lead, checkout) : { name: tab.name, more: null };
         const title = lead?.program?.agent && this.agentTitles.get(lead.terminal);
         const detail = tab.named && lead?.program?.key !== "opencode" ? name : more;
         return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, title || detail, status, shown, goTab, { tab: tab.id })];
@@ -801,7 +868,7 @@ export default class Spaces extends View {
         line(tabKey, pad, tabLines, null, tab.named ? tab.name : `Tab ${tab.index}`, `${mine.length} panes`,
           open ? status : null, shown && !open, goTab, { tab: tab.id }, this.foldButton(tabKey, open, status, t)),
         ...(open ? mine.map((p, k) => {
-          const { name, more } = paneText(p, w.name);
+          const { name, more } = paneText(p, checkout);
           const lines = [...outer, ...(end ? [] : [{ x: own }]), { x: pad + 6, tick: 10, end: k === mine.length - 1 }];
           const paneStatus = this.blocked.has(p.terminal) ? "blocked" : p.status;
           const title = p.program?.agent && this.agentTitles.get(p.terminal);
@@ -812,7 +879,8 @@ export default class Spaces extends View {
     });
   }
 
-  compact({ w, i, g }, t) {
+  compact(row, t) {
+    const { w, i, project } = row;
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -823,10 +891,11 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => run("space.select", { id: w.id }))
-      .on_mouse_down("right", () => this.menu(w, g))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .on_click(() => project ? this.openMain(project) : run("space.select", { id: w.id }))
+      .on_mouse_down("right", () => this.menu(row))
+      .when(project, (el) => el.tooltip(`Open ${w.name}`).child(div().text_color(t.muted).child(spaceAvatar(w.name))))
+      .when(!project, (el) => el.child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
+        .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status)))));
   }
 
   render() {
@@ -837,13 +906,18 @@ export default class Spaces extends View {
     const collapsed = narrow();
     const palette = SPACE_COLORS;
     const sp = spaces();
+    const ps = panes();
+    const projects = shared("flocksmith.projects") ?? {};
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
       const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
+      const g = this.git[where(p, ps)];
+      const previous = g ? (!g.linked && projects[g.repo]) : Object.values(projects)
+        .find((saved) => saved.machine === p.machine && saved.folder === p.folder);
+      kept[p.id] = previous?.color ?? palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
@@ -855,13 +929,13 @@ export default class Spaces extends View {
       : all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
     this.blockedTabs = new Set();
     if (!collapsed) {
-      for (const pane of panes()) {
+      for (const pane of ps) {
         if (!this.panesByTab.has(pane.tab)) this.panesByTab.set(pane.tab, []);
         this.panesByTab.get(pane.tab).push(pane);
         if (this.blocked.has(pane.terminal)) this.blockedTabs.add(pane.tab);
       }
     }
-    const list = this.grouped(t, collapsed);
+    const list = this.grouped(this.ordered(sp, ps, kept, projects, collapsed), t, collapsed);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
     if (this.focusMoved || active !== this.revealed || this.activeAt !== this.revealedAt) {

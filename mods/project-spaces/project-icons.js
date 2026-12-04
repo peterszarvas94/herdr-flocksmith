@@ -37,11 +37,17 @@ function setBackground(project, value) {
 const backgroundColor = (value, fill) => ({ light: "#ffffff", dark: "#18181b", color: fill, ...PALETTE })[value] ?? null;
 
 // The letter avatar's color, kept by space id in Herdr's shared "space.colors".
-function avatarColor(space) {
+function avatarColor({ space, project, grouped }) {
+  if (grouped) return shared("flocksmith.projects")?.[project]?.color ?? "ansi6";
   return shared("space.colors")?.[space] ?? "ansi6";
 }
 
-function setAvatarColor(space, value) {
+function setAvatarColor({ space, project, grouped }, value) {
+  if (grouped) {
+    const projects = shared("flocksmith.projects") ?? {};
+    if (projects[project]) setShared("flocksmith.projects", { ...projects, [project]: { ...projects[project], color: value } });
+    return;
+  }
   setShared("space.colors", { ...shared("space.colors"), [space]: value });
 }
 
@@ -70,11 +76,11 @@ export class ProjectIconMenu {
 
   render() {
     const t = theme();
-    const { project, space, label } = this.options;
+    const { project, label } = this.options;
     const icon = projectIcon(project);
     const list = this.items();
     const choices = icon ? Object.keys(BACKGROUNDS) : Object.keys(PALETTE);
-    const selected = icon ? iconBackground(project) : avatarColor(space);
+    const selected = icon ? iconBackground(project) : avatarColor(this.options);
     const swatch = (value) => {
       const on = selected === value;
       const color = backgroundColor(value, this.options.fill);
@@ -84,7 +90,7 @@ export class ProjectIconMenu {
         .when(Boolean(color), (el) => el.bg(color))
         .on_click((_event, cx) => {
           if (icon) setBackground(project, value);
-          else setAvatarColor(space, value);
+          else setAvatarColor(this.options, value);
           cx.notify();
         });
     };

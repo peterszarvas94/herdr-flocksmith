@@ -6,6 +6,12 @@ import { promptInput } from "./prompt-input.js";
 const AGENTS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const DEFAULT_AGENT = "flocksmith.prompt-worktree.agent";
 
+function projectMachine({ space, folder, machine }) {
+  const source = space ? spaces().find((s) => s.id === space) : { machine };
+  if (!source || !folder) throw new Error("The project space is no longer available.");
+  return source.machine ?? null;
+}
+
 async function checked(command, args, options) {
   const result = await exec(command, args, options);
   if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || `${command} failed.`);
@@ -66,10 +72,8 @@ export class PromptWorktree {
     cx.timer.after(600, () => { if (!this.busy && !this.agentOpen) this.input.focus(); });
     cx.spawn(async (cx) => {
       try {
-        const source = spaces().find((s) => s.id === options.space);
-        if (!source) throw new Error("The project space is no longer available.");
         const [agents, previous] = await Promise.all([
-          knownAgents({ on: source.machine }),
+          knownAgents({ on: projectMachine(options) }),
           readTextFile(`${appHome()}/settings.json`).then((raw) => JSON.parse(raw ?? "{}").layouts?.["main-projects"]?.default_agent)
             .catch(() => undefined),
         ]);
@@ -159,10 +163,8 @@ export class PromptWorktree {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const { space, folder, overlay } = this.options;
-        const source = spaces().find((s) => s.id === space);
-        if (!source || !folder) throw new Error("The project space is no longer available.");
-        const on = source.machine ?? null, timeout = 120000;
+        const { folder, overlay } = this.options;
+        const on = projectMachine(this.options), timeout = 120000;
         const [checkouts, root] = await Promise.all([
           checked("git", ["worktree", "list", "--porcelain", "-z"], { cwd: folder, on }),
           worktreeRoot(on),

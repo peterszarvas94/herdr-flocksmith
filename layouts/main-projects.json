@@ -6,7 +6,13 @@
     "spaces_tree": {
       "kind": "switch",
       "label": "Spaces tree",
-      "description": "Nest worktrees, tabs, and panes. Navigate spaces in sidebar order.",
+      "description": "Group worktrees by project and show their tabs and panes.",
+      "default": true
+    },
+    "keep_empty_projects": {
+      "kind": "switch",
+      "label": "Keep empty projects",
+      "description": "Show projects after their last worktree closes.",
       "default": true
     },
     "project_icons": {
