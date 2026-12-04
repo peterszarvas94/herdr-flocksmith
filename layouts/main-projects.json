@@ -82,7 +82,25 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "project-spaces"
+                "mod": "project-spaces",
+                "props": {
+                  "project_groups": [
+                    {
+                      "id": "gems",
+                      "label": "GEMS",
+                      "members": [
+                        {
+                          "commonDir": "/home/peti/Work/gems/gems-backend-platform/.git",
+                          "label": "Backend"
+                        },
+                        {
+                          "commonDir": "/home/peti/Work/gems/gems-frontend-platform/.git",
+                          "label": "Frontend"
+                        }
+                      ]
+                    }
+                  ]
+                }
               },
               "size": {
                 "weight": 1
