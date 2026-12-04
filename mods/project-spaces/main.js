@@ -444,7 +444,7 @@ export default class Spaces extends View {
       if (!this.shown.has(w.id) && !(key in this.git) && Date.now() - (this.born[w.id] ??= Date.now()) <= 1500) return [];
       this.shown.add(w.id);
       const g = this.git[key];
-      return [{ w, i, key, g, label: g?.linked ? base(g.top) : w.name }];
+      return [{ w, i, key, g }];
     });
     const projects = { ...stored };
     const groups = new Map();
@@ -512,7 +512,7 @@ export default class Spaces extends View {
       const siblings = member ? parent.children : out;
       children.forEach((row, i) => siblings.push({
         ...row, tree: true, parent: parent.w.id, last: i === children.length - 1,
-        label: row === main ? "Main worktree" : (member ? row.w.name : row.label),
+        label: row === main ? "Main worktree" : undefined,
         memberLabel: member?.label,
       }));
     }
@@ -685,7 +685,8 @@ export default class Spaces extends View {
     });
   }
 
-  // Hide a branch already named by the space, and the usual master/main.
+  // Linked worktrees show their branch in the row label. For other spaces,
+  // hide a branch already named by the space, and the usual master/main.
   gitTail(g, tree, w, t, showMember) {
     const { id, name, machine: on = null } = w;
     const pulling = this.pulling.has(JSON.stringify([on, g.top]));
@@ -697,12 +698,12 @@ export default class Spaces extends View {
       const text = a.toLowerCase();
       return text === fullName || text === label;
     };
-    const hideBranch = !g.linked && (same(raw) || raw === "master" || raw === "main");
+    const hideBranch = g.linked || same(raw) || raw === "master" || raw === "main";
     const branch = hideBranch ? "" : raw;
     const repo = tree || g.linked || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
-      .when(g.linked, (el) => el.flex_1().min_w(SIDE_MIN))
+      .when(g.linked, (el) => el.flex_1().min_w(0))
       .when(!g.linked, (el) => el.flex_auto().min_w(where && !tree ? SIDE_MIN : 0)
         .when(showMember, (el) => el.flex_shrink(0)))
       .gap(5)
@@ -712,7 +713,7 @@ export default class Spaces extends View {
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate()
         .when(showMember, (el) => el.w(0).flex_grow(1))
-        .when(g.linked || showMember, (el) => el.tooltip(where)).child(where)))
+         .when(showMember, (el) => el.tooltip(where)).child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0 || pulling, (el) => el.child(h_flex().id(`pull-${id}`).h(20).min_w(20).flex_none()
         .items_center().justify_center().rounded(4).text_color(t.ansi1)
@@ -755,7 +756,7 @@ export default class Spaces extends View {
   }
 
   row(row, t) {
-    const { w, i, g, tree, last, status, kids, project, projectGroup, memberLabel, label = w.name } = row;
+    const { w, i, g, tree, last, status, kids, project, projectGroup, memberLabel, label = g?.linked ? g.branch : w.name } = row;
     const heading = project || projectGroup;
     const height = rowHeight({ tree });
     const on = w.active;
@@ -821,7 +822,7 @@ export default class Spaces extends View {
             .when(g?.linked, (el) => el.whitespace_normal())
             .when(!g?.linked, (el) => el.truncate()
               .when(tree && !memberLabel, (el) => el.flex_shrink(0).max_w(130)))
-            .when(Boolean(g?.linked || memberLabel), (el) => el.tooltip(memberLabel && g?.linked ? `${label} · ${g.top}` : g?.top ?? label))
+             .when(Boolean(g?.linked || memberLabel), (el) => el.tooltip(label))
             .when(Boolean(memberLabel), (el) => el.min_w(0)).child(label))
           .when(Boolean(memberLabel), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(memberLabel)))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t, Boolean(memberLabel)) : div().flex_1())

@@ -40,7 +40,7 @@ Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set it
 
 Choose **Close** from a worktree, tab, pane, or agent’s context menu.
 
-**Spaces** groups the main and linked worktrees under their project. Linked worktree rows show the checkout folder name on the left and the Git branch on the right. Right-click a linked worktree to **Copy folder path** or **Copy worktree branch**. Each worktree has its own tabs and panes. Empty projects stay in the sidebar: click one to open its main worktree, or right-click and choose **Remove from sidebar**.
+**Spaces** groups the main and linked worktrees under their project. Linked worktrees use their Git branch as the row label. Right-click a linked worktree to **Copy folder path** or **Copy worktree branch**. Each worktree has its own tabs and panes. Empty projects stay in the sidebar: click one to open its main worktree, or right-click and choose **Remove from sidebar**.
 
 On a Git project, choose **New worktree from prompt…** and describe the task. Choose OpenCode, Claude Code, or Codex from the **Agent** dropdown. flocksmith remembers your choice, uses the first line of the prompt to name the branch and folder, and creates the worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream). The selected agent starts there with the full prompt.
 
