@@ -46,7 +46,9 @@ Choose **Close** from a worktree, tab, pane, or agent’s context menu.
 
 On a Git project, choose **New worktree from prompt…** and describe the task. Choose OpenCode, Claude Code, or Codex from the **Agent** dropdown. flocksmith remembers your choice, uses up to five hyphen-separated parts from the first line and any ticket ID to name the branch and folder, and creates the worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream). The selected agent starts there with the full prompt.
 
-Click the `↓` count beside a space to run `git pull --ff-only` in its worktree.
+## Git controls
+
+The counts beside a space compare its branch with its last known upstream. Click `↓` to pull with `git pull --ff-only`, or `↑` with a count to push committed changes to the upstream branch. A bare `↑` publishes a branch that has no upstream to `origin` (or the only remote) and sets it as the upstream.
 
 ## License and credits
 

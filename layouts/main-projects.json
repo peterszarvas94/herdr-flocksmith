@@ -24,7 +24,7 @@
     "git_controls": {
       "kind": "switch",
       "label": "Git controls",
-      "description": "Show branch and commit counts. Click the behind count to pull.",
+      "description": "Show branches and commit counts. Click ↑ to push or publish, and ↓ to pull.",
       "default": true
     },
     "agents_panel": {

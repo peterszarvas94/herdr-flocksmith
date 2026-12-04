@@ -5,7 +5,7 @@
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, Button, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, layoutOptions, nextCommand, props } from "herdr";
 import { ProjectIconPicker, ProjectIconMenu, avatarColor, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 import { projectGroups, groupMember } from "./project-groups.js";
@@ -63,6 +63,19 @@ async function both(a, b) {
   const failed = done.find((d) => d.status === "rejected");
   if (failed) throw failed.reason;
   return done.map((d) => d.value);
+}
+
+async function gitOutput(args, options) {
+  const result = await exec("git", args, options);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || "Git command failed.");
+  return result.stdout.trimEnd();
+}
+
+async function upstreamOf(ref, options) {
+  const output = await gitOutput(["for-each-ref", "--format=%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)", "--", ref], options);
+  // for-each-ref also matches refs below this path; use the exact branch.
+  const fields = output.split("\n").map(line => line.split("\t")).find(([name]) => name === ref);
+  return fields && { remote: fields[1], target: fields[2] };
 }
 
 // What a stored color name looks like on an avatar (the same in every mod
@@ -152,7 +165,7 @@ export default class Spaces extends View {
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
     this.pending = new Set(); // where()s to look at next
-    this.pulling = new Set();
+    this.gitActions = new Map();
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
@@ -391,7 +404,15 @@ export default class Spaces extends View {
       }
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, top, main, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: main !== top };
+      const ref = branch.code === 0 ? branch.stdout.trim() : null;
+      const upstream = ref && (ahead > 0 || counts.code !== 0) ? await upstreamOf(ref, { cwd, on }) : null;
+      const canPush = Boolean(upstream?.remote && upstream.remote !== "." && upstream.target?.startsWith("refs/heads/"));
+      let publishRemote;
+      if (counts.code !== 0 && upstream && !upstream.target) {
+        const remotes = (await gitOutput(["remote"], { cwd, on })).split("\n").filter(Boolean);
+        publishRemote = remotes.includes("origin") ? "origin" : (remotes.length === 1 ? remotes[0] : undefined);
+      }
+      const info = { name, top, main, ref, branch: ref?.replace(/^refs\/heads\//, "") ?? "(detached)", ahead, behind, canPush, upstream, publishRemote, repo: JSON.stringify([on, repo]), linked: main !== top };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -717,31 +738,60 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  pull(g, on, cx) {
+  gitAction(action, g, on, cx) {
     const key = JSON.stringify([on, g.top]);
-    if (this.pulling.has(key)) return;
-    this.pulling.add(key);
+    if (this.gitActions.has(key)) return;
+    this.gitActions.set(key, action);
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const result = await exec("git", ["pull", "--ff-only"], { cwd: g.top, on, timeout: 120000 });
-        if (result.code !== 0) throw new Error((result.stderr.trim() || result.stdout.trim()).split("\n").pop());
+        const options = { cwd: g.top, on, timeout: 120000 };
+        if (action === "pull") {
+          await gitOutput(["pull", "--ff-only"], options);
+        } else {
+          const current = await gitOutput(["symbolic-ref", "-q", "HEAD"], options);
+          if (current !== g.ref) throw new Error("The checked-out branch changed.");
+          const upstream = await upstreamOf(g.ref, options);
+          if (!upstream) throw new Error("The branch no longer exists.");
+          const { remote, target } = upstream;
+          if (action === "publish") {
+            if (target) throw new Error("This branch already has an upstream.");
+            await gitOutput(["push", "--no-follow-tags", "--set-upstream", "--", g.publishRemote, `${g.ref}:${g.ref}`], options);
+          } else {
+            if (remote !== g.upstream?.remote || target !== g.upstream?.target) {
+              throw new Error("The upstream branch changed.");
+            }
+            await gitOutput(["push", "--no-follow-tags", "--", remote, `${g.ref}:${target}`], options);
+          }
+        }
       } catch (error) {
-        notify({ title: "Couldn’t pull", body: error.message, level: "warning" });
+        notify({ title: `Couldn’t ${action}`, body: error.message, level: "warning" });
       } finally {
-        this.pulling.delete(key);
+        this.gitActions.delete(key);
         this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === g.repo), cx);
         cx.notify();
       }
     });
   }
 
+  gitButton(action, label, tooltip, busyLabel, color, g, w, t, busy) {
+    const active = busy === action;
+    const description = active ? busyLabel : tooltip;
+    return Button.new(`${action}-${w.id}`).h(20).min_w(20).px(3).flex_none()
+      .flex().items_center().justify_center().rounded(4).border_1().border_color(t.input).text_color(color)
+      .accessibility_label(description).tooltip(description).disabled(Boolean(busy))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => this.gitAction(action, g, w.machine ?? null, cx))
+      .child(active ? svg("mods/workspace-chrome/spinner.svg").size(11).spin(900) : label);
+  }
+
   // Linked worktrees show their branch in the row label. For other spaces,
   // hide a branch already named by the space, and the usual master/main.
   gitTail(g, tree, w, t, showMember) {
-    const { id, name, machine: on = null } = w;
-    const pulling = this.pulling.has(JSON.stringify([on, g.top]));
+    const { name, machine: on = null } = w;
+    const busy = this.gitActions.get(JSON.stringify([on, g.top]));
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -766,15 +816,14 @@ export default class Spaces extends View {
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate()
         .when(showMember, (el) => el.w(0).flex_grow(1))
          .when(showMember, (el) => el.tooltip(where)).child(where)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0 || pulling, (el) => el.child(h_flex().id(`pull-${id}`).h(20).min_w(20).flex_none()
-        .items_center().justify_center().rounded(4).text_color(t.ansi1)
-        .tooltip(pulling ? "Pulling…" : "Git pull")
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
-        .when(pulling, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).spin(900)))
-        .when(!pulling, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.pull(g, on, cx)).child(`\u2193${g.behind}`))));
+      .when((g.ahead > 0 && g.canPush) || busy === "push", (el) => el.child(
+        this.gitButton("push", `↑${g.ahead}`, "Push commits to upstream", "Pushing…", t.ansi2, g, w, t, busy)))
+      .when(g.ahead > 0 && !g.canPush && busy !== "push", (el) => el.child(
+        div().flex_none().text_color(t.ansi2).child(`↑${g.ahead}`)))
+      .when(g.publishRemote || busy === "publish", (el) => el.child(
+        this.gitButton("publish", "↑", `Publish branch to ${g.publishRemote}`, "Publishing…", t.ansi2, g, w, t, busy)))
+      .when(g.behind > 0 || busy === "pull", (el) => el.child(
+        this.gitButton("pull", `↓${g.behind}`, "Pull commits (fast-forward only)", "Pulling…", t.ansi1, g, w, t, busy)));
   }
 
   editIcon(row, fill) {
