@@ -26,7 +26,7 @@ Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon
 
 For icons with a transparent background, the menu's **Icon background** swatches put a light, dark, or colored tile behind the icon. Without an icon, the swatches set the avatar's color from Herdr's six.
 
-Worktrees use Herdr’s Git branch icon. Herdr stores project icon thumbnails locally.
+Nested worktrees use Herdr’s Git branch icon. A worktree shown on its own uses the project icon. Herdr stores project icon thumbnails locally.
 
 ## Context menus
 
