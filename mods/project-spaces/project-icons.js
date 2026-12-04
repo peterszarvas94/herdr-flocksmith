@@ -20,6 +20,7 @@ const PALETTE_NAMES = { ansi6: "Teal", ansi3: "Orange", ansi4: "Blue", ansi5: "P
 // near-black, one of the six avatar colors, or ("color", from earlier builds)
 // the space's own avatar color.
 const BG_KEY = "project-spaces.icon-backgrounds";
+const GROUP_COLOR_KEY = "project-spaces.group-colors";
 const BACKGROUNDS = { none: "None", light: "Light", dark: "Dark", ...PALETTE_NAMES };
 
 export function iconBackground(project) {
@@ -36,13 +37,18 @@ function setBackground(project, value) {
 
 const backgroundColor = (value, fill) => ({ light: "#ffffff", dark: "#18181b", color: fill, ...PALETTE })[value] ?? null;
 
-// The letter avatar's color, kept by space id in Herdr's shared "space.colors".
-function avatarColor({ space, project, grouped }) {
+// Letter avatars are stored separately from custom icon backgrounds.
+export function avatarColor({ space, project, grouped, projectGroup }) {
+  if (projectGroup) return shared(GROUP_COLOR_KEY)?.[project] ?? "ansi6";
   if (grouped) return shared("flocksmith.projects")?.[project]?.color ?? "ansi6";
   return shared("space.colors")?.[space] ?? "ansi6";
 }
 
-function setAvatarColor({ space, project, grouped }, value) {
+function setAvatarColor({ space, project, grouped, projectGroup }, value) {
+  if (projectGroup) {
+    setShared(GROUP_COLOR_KEY, { ...shared(GROUP_COLOR_KEY), [project]: value });
+    return;
+  }
   if (grouped) {
     const projects = shared("flocksmith.projects") ?? {};
     if (projects[project]) setShared("flocksmith.projects", { ...projects, [project]: { ...projects[project], color: value } });
