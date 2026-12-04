@@ -121,8 +121,8 @@ function paneText(p, space) {
 }
 // A continuous trunk for siblings (├), ending at the last child (└).
 const guides = (lines, h, t) => lines.flatMap(({ x, end, tick }) => [
-  div().absolute().left(x).top(0).w(1.5).h(end ? h / 2 + 1 : h).bg(t.input),
-  ...(tick ? [div().absolute().left(x).top(h / 2).w(tick).h(1.5).bg(t.input)] : []),
+  div().absolute().left(x).top(0).w(1.5).h(h === null ? (end ? "50%" : "100%") : end ? h / 2 + 1 : h).bg(t.input),
+  ...(tick ? [div().absolute().left(x).top(h === null ? "50%" : h / 2).w(tick).h(1.5).bg(t.input)] : []),
 ]);
 function programIcon(p, t) {
   const pr = p?.program;
@@ -416,7 +416,7 @@ export default class Spaces extends View {
     // A popup is as tall as its items; height is only the most.
     openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260,
       props: project ? { project, main, empty: !kids }
-        : g?.linked ? { worktreeFolder: g.top, branch: g.branch !== "(detached)" ? g.branch : null }
+        : g?.linked ? { space: w.id, worktreeFolder: g.top, branch: g.branch !== "(detached)" ? g.branch : null }
         : { space: w.id, git: Boolean(g), folder: place(w, panes()) } });
   }
 
@@ -699,19 +699,20 @@ export default class Spaces extends View {
     };
     const hideBranch = !g.linked && (same(raw) || raw === "master" || raw === "main");
     const branch = hideBranch ? "" : raw;
-    const repo = tree || same(g.name) ? "" : g.name;
+    const repo = tree || g.linked || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
-      .flex_auto()
-      .when(showMember, (el) => el.flex_shrink(0))
-      .min_w(where && !tree ? SIDE_MIN : 0)
+      .when(g.linked, (el) => el.flex_1().min_w(SIDE_MIN))
+      .when(!g.linked, (el) => el.flex_auto().min_w(where && !tree ? SIDE_MIN : 0)
+        .when(showMember, (el) => el.flex_shrink(0)))
       .gap(5)
       .justify_end()
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate()
-        .when(showMember, (el) => el.w(0).flex_grow(1).tooltip(where)).child(where)))
+        .when(showMember, (el) => el.w(0).flex_grow(1))
+        .when(g.linked || showMember, (el) => el.tooltip(where)).child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0 || pulling, (el) => el.child(h_flex().id(`pull-${id}`).h(20).min_w(20).flex_none()
         .items_center().justify_center().rounded(4).text_color(t.ansi1)
@@ -756,6 +757,7 @@ export default class Spaces extends View {
   row(row, t) {
     const { w, i, g, tree, last, status, kids, project, projectGroup, memberLabel, label = w.name } = row;
     const heading = project || projectGroup;
+    const height = rowHeight({ tree });
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -767,7 +769,8 @@ export default class Spaces extends View {
       .relative()
       .id(`space-${w.id}`)
       .px(8)
-      .h(rowHeight({ tree }))
+      .when(g?.linked, (el) => el.min_h(height).py(4))
+      .when(!g?.linked, (el) => el.h(height))
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -807,16 +810,18 @@ export default class Spaces extends View {
       }))
       .when(!projectGroup, (el) => el.on_mouse_down("right", () => this.menu(row)))
       .when(projectGroup && this.options.project_icons !== false, (el) => el.on_mouse_down("right", () => this.editIcon(row, fill)))
-      .when(tree, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], rowHeight({ tree }), t)))
+      .when(tree, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], g?.linked ? null : height, t)))
       .child(
         h_flex()
           .gap(memberLabel ? 6 : 9)
           .items_center()
           .when(tree, el => el.pl(27))
           .child(this.avatar(row, fill, t))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(project && !kids ? t.muted : t.foreground)
+          .child(div().flex_initial().min_w(SIDE_MIN).text_color(project && !kids ? t.muted : t.foreground)
+            .when(g?.linked, (el) => el.whitespace_normal())
+            .when(!g?.linked, (el) => el.truncate()
+              .when(tree && !memberLabel, (el) => el.flex_shrink(0).max_w(130)))
             .when(Boolean(g?.linked || memberLabel), (el) => el.tooltip(memberLabel && g?.linked ? `${label} · ${g.top}` : g?.top ?? label))
-            .when(tree && !memberLabel, (el) => el.flex_shrink(0).max_w(130))
             .when(Boolean(memberLabel), (el) => el.min_w(0)).child(label))
           .when(Boolean(memberLabel), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(memberLabel)))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t, Boolean(memberLabel)) : div().flex_1())
