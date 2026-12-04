@@ -18,7 +18,7 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 ## Settings
 
-Open **Settings → Look** while flocksmith is active. The five switches turn the Spaces tree, project and worktree icons, Git controls, agent organization, and sidebar actions on or off. All are on by default.
+Open **Settings → Look** while flocksmith is active. Turn **Spaces tree** off for a flat list, or **Keep empty projects** off to hide projects without open worktrees. Project and worktree icons, Git controls, agent organization, and sidebar actions have their own switches. All are on by default.
 
 ## Project icons
 
@@ -33,6 +33,8 @@ Nested worktrees use Herdr’s Git branch icon. A worktree shown on its own uses
 Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set its sidebar title yourself, or **Regenerate title** to have the agent write it. A pulsing ellipsis appears beside the current title during regeneration. OpenCode uses its built-in title agent. Other agents get a title request when idle. Right-click a space to open a terminal tab or copy its folder path.
 
 Choose **Close** from a space, tab, pane, or agent’s context menu to close that item.
+
+**Spaces** groups the main and linked worktrees under their project. Each worktree has its own tabs and panes. Empty projects stay in the sidebar: click one to open its main worktree, or right-click and choose **Remove from sidebar**.
 
 On a Git project, choose **New worktree from prompt…** and describe the task. Choose OpenCode, Claude Code, or Codex from the **Agent** dropdown. flocksmith remembers your choice, asks the agent for a title, then creates the branch and worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream). The selected agent starts there with the task.
 

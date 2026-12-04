@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
+import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, setShared, shared, terminals, theme } from "herdr";
 import { PromptWorktree } from "./prompt-worktree.js";
 import { bindPromptPaste, promptInput } from "./prompt-input.js";
 
@@ -11,6 +11,12 @@ function worktree(space, action) {
     width: action === "open" ? 560 : 440,
     height: action === "open" ? 480 : 260,
     props: { space, action },
+  });
+}
+
+function promptWorktree(source) {
+  openOverlay({
+    mod: "project-menu", kind: "dialog", width: 520, props: { promptWorktree: true, ...source },
   });
 }
 
@@ -32,6 +38,25 @@ function items(p) {
       { label: "Close", icon: "x", ...close, separator: canTitle },
     ];
   }
+  if (p.project) {
+    const { repo, name, named, folder, machine } = p.project;
+    const { main } = p;
+    return [
+      main ? { label: "New tab", icon: "plus", command: "tab.new", args: { space: main, folder } }
+        : { label: "Open main worktree", icon: "plus", apply: () => run("space.new", { name: named ? name : "", folder, machine: machine ?? "" }) },
+      ...(main ? [
+        { label: "New worktree", icon: "git-branch", apply: () => worktree(main, "new") },
+        { label: "Open worktree", icon: "git-branch", apply: () => worktree(main, "open") },
+      ] : []),
+      ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => promptWorktree({ space: main, folder, machine }) },
+        { label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
+      ...(p.empty ? [{ label: "Remove from sidebar", icon: "x", separator: true, apply: () => {
+        const projects = { ...shared("flocksmith.projects") };
+        delete projects[repo];
+        setShared("flocksmith.projects", projects);
+      } }] : []),
+    ];
+  }
   if (!p.space) return [];
   const { space, git, linked, folder } = p;
   return [
@@ -39,9 +64,7 @@ function items(p) {
     { label: "New tab", icon: "plus", command: "tab.new", args: folder ? { space, folder } : { space } },
     ...(git ? [
       { label: "New worktree", icon: "git-branch", apply: () => worktree(space, "new") },
-      ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => openOverlay({
-        mod: "project-menu", kind: "dialog", width: 520, props: { promptWorktree: true, space, folder },
-      }) }] : []),
+      ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => promptWorktree({ space, folder }) }] : []),
       { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
     ] : []),
     ...(linked ? [{ label: "Remove worktree", icon: "git-branch", apply: () => worktree(space, "remove") }] : []),
