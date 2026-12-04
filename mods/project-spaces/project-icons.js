@@ -70,12 +70,10 @@ export class ProjectIconMenu {
 
   render() {
     const t = theme();
-    const { project, space, tree, label } = this.options;
+    const { project, space, label } = this.options;
     const icon = projectIcon(project);
     const list = this.items();
-    // With an icon: its background. Without: the letter avatar's color
-    // (a worktree row has no letter avatar, so nothing to color).
-    const choices = icon ? Object.keys(BACKGROUNDS) : tree ? [] : Object.keys(PALETTE);
+    const choices = icon ? Object.keys(BACKGROUNDS) : Object.keys(PALETTE);
     const selected = icon ? iconBackground(project) : avatarColor(space);
     const swatch = (value) => {
       const on = selected === value;

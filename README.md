@@ -1,20 +1,24 @@
-# Nested Trees
+# Flocksmith
 
-A [Herdr](https://herdr.dev/) desktop layout that puts worktrees, tabs, and split panes in the Spaces tree, and groups agents by project.
+A [Herdr](https://herdr.dev/) desktop layout with configurable space trees, project icons, Git controls, and agent actions.
 
-![Nested Trees in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
+![Flocksmith in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
 
 ## Install
 
 Ask an agent with access to your Herdr desktop configuration:
 
 ```text
-Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/peterszarvas94/herdr-nested-trees
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/peterszarvas94/herdr-flocksmith
 ```
 
 For a manual install, copy `layouts/main-projects.json` and the directories under `mods/` into the corresponding directories in your Herdr app home. Merge the `layout:main-projects` section of `keys.json` into your existing keymap if you want space navigation to follow the sidebar order. Check the mods with `herdr-app check <mod directory>`, then run `herdr-app do layout.switch --name main-projects`.
 
-Tested with Herdr desktop 0.1.18. The layout uses Herdr's built-in theme, icons, and workspace panels. The mods run read-only Git commands in the relevant working directories and use `hc machine ls` to list machines.
+Requires Herdr desktop 0.1.20 or later. Flocksmith uses Herdr's built-in theme, icons, and workspace panels.
+
+## Settings
+
+Open **Settings → Look** while Flocksmith is active. The five switches turn the Spaces tree, project and worktree icons, Git controls, agent organization, and sidebar actions on or off. All are on by default.
 
 ## Project icons
 
@@ -22,7 +26,7 @@ Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon
 
 For icons with a transparent background, the menu's **Icon background** swatches put a light, dark, or colored tile behind the icon. Without an icon, the swatches set the avatar's color from Herdr's six.
 
-Worktrees share their project's icon. Herdr stores a thumbnail locally, so the repository is untouched.
+Worktrees use Herdr’s Git branch icon. Herdr stores project icon thumbnails locally.
 
 ## Context menus
 
