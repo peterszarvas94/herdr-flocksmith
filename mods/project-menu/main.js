@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, hc, keys, openOverlay, props, run, shared, terminals, theme } from "herdr";
+import { closeOverlay, hc, keys, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
 
 function worktree(space, action) {
   openOverlay({
@@ -13,12 +13,19 @@ function worktree(space, action) {
 }
 
 function items(p) {
-  if (p.terminal) {
+  if (p.tab || p.pane || p.terminal) {
+    const terminal = p.terminal && terminals().find((t) => t.address === p.terminal);
+    const pane = p.pane || (p.terminal && !p.tab && panes().find((pane) => pane.terminal === p.terminal)?.pane);
+    const close = p.tab ? { command: "tab.close", args: { id: p.tab } }
+      : pane ? { command: "pane.close", args: { pane } }
+      : { command: "terminal.kill", args: { terminal: p.terminal } };
+    const canTitle = terminal?.program?.agent;
     return [
-      { label: "Rename", icon: "square-pen", apply: () => openOverlay({
+      ...(canTitle ? [{ label: "Rename", icon: "square-pen", apply: () => openOverlay({
         mod: "project-menu", kind: "dialog", width: 380, props: { rename: p.terminal },
       }) },
-      { label: "Regenerate title", icon: "file-text", command: `project-spaces.regenerate:${p.terminal}` },
+      { label: "Regenerate title", icon: "file-text", command: `project-spaces.regenerate:${p.terminal}` }] : []),
+      { label: "Close", icon: "x", ...close, separator: canTitle },
     ];
   }
   if (!p.space) return [];

@@ -258,7 +258,7 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
-      .when(k.program?.agent, (el) => el.on_mouse_down("right", (_e, cx) => this.menu(k.address, cx)))
+      .on_mouse_down("right", (_e, cx) => this.menu(k.address, cx))
       .children(s.lead.flatMap((continues, i) => continues ? [stem(39 + i * 13, 26)] : []))
       .child(stem(branchX, s.last ? 14 : 26))
       .child(div().absolute().left(branchX).top(13).w(9).h(1.5).bg(t.input))

@@ -709,7 +709,7 @@ export default class Spaces extends View {
     const pad = tree ? P + 47 : P + 27;
     const H = 24;
     let index = offset;
-    const line = (id, left, lines, p, name, more, status, on, go, fold = null) => {
+    const line = (id, left, lines, p, name, more, status, on, go, menu, fold = null) => {
       const regenerating = this.regenerating.has(p?.terminal);
       if (on) this.activeAt = index;
       index++;
@@ -728,10 +728,10 @@ export default class Spaces extends View {
         .when(on, (el) => el.bg(t.raised))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { cx.stop_propagation(); go(); })
-        .when(p?.terminal && p.program?.agent, (el) => el.on_mouse_down("right", (_e, cx) => {
+        .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { terminal: p.terminal } });
-        }))
+          openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { ...menu, terminal: p?.terminal } });
+        })
         .children(guides(lines, H, t))
         .child(p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim))
         .child(div().flex_shrink(0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
@@ -757,19 +757,20 @@ export default class Spaces extends View {
         const { name, more } = lead ? paneText(lead, w.name) : { name: tab.name, more: null };
         const title = lead?.program?.agent && this.agentTitles.get(lead.terminal);
         const detail = tab.named && lead?.program?.key !== "opencode" ? name : more;
-        return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, title || detail, status, shown, goTab)];
+        return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, title || detail, status, shown, goTab, { tab: tab.id })];
       }
       const tabKey = `tab-${tab.id}`;
       const open = !this.spaceFolded.has(tabKey);
       return [
         line(tabKey, pad, tabLines, null, tab.named ? tab.name : `Tab ${tab.index}`, `${mine.length} panes`,
-          open ? status : null, shown && !open, goTab, this.foldButton(tabKey, open, status, t)),
+          open ? status : null, shown && !open, goTab, { tab: tab.id }, this.foldButton(tabKey, open, status, t)),
         ...(open ? mine.map((p, k) => {
           const { name, more } = paneText(p, w.name);
           const lines = [...outer, ...(end ? [] : [{ x: own }]), { x: pad + 6, tick: 10, end: k === mine.length - 1 }];
           const paneStatus = this.blocked.has(p.terminal) ? "blocked" : p.status;
           const title = p.program?.agent && this.agentTitles.get(p.terminal);
-          return line(`pane-${p.pane}`, pad + 20, lines, p, name, title || more, paneStatus, shown && p.focused, () => run("pane.focus", { pane: p.pane }));
+          return line(`pane-${p.pane}`, pad + 20, lines, p, name, title || more, paneStatus, shown && p.focused,
+            () => run("pane.focus", { pane: p.pane }), { pane: p.pane });
         }) : []),
       ];
     });
