@@ -410,7 +410,9 @@ export default class Spaces extends View {
   menu({ w, g, project, main, kids }) {
     // A popup is as tall as its items; height is only the most.
     openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260,
-      props: project ? { project, main, empty: !kids } : { space: w.id, git: Boolean(g), linked: g?.linked ?? false, folder: place(w, panes()) } });
+      props: project ? { project, main, empty: !kids }
+        : g?.linked ? { worktreeFolder: g.top, branch: g.branch !== "(detached)" ? g.branch : null }
+        : { space: w.id, git: Boolean(g), folder: place(w, panes()) } });
   }
 
   openMain(project) {
@@ -436,7 +438,8 @@ export default class Spaces extends View {
       const key = where(w, ps);
       if (!this.shown.has(w.id) && !(key in this.git) && Date.now() - (this.born[w.id] ??= Date.now()) <= 1500) return [];
       this.shown.add(w.id);
-      return [{ w, i, g: this.git[key] }];
+      const g = this.git[key];
+      return [{ w, i, g, label: g?.linked ? base(g.top) : w.name }];
     });
     const projects = { ...stored };
     const groups = new Map();
@@ -492,7 +495,7 @@ export default class Spaces extends View {
       const children = main ? [main, ...rows.filter((row) => row !== main)] : rows;
       children.forEach((row, i) => out.push({
         ...row, tree: true, parent: parent.w.id, last: i === children.length - 1,
-        label: row === main ? "Main worktree" : row.w.name,
+        label: row === main ? "Main worktree" : row.label,
       }));
     }
     if (JSON.stringify(projects) !== JSON.stringify(stored)) setShared("flocksmith.projects", projects);
@@ -656,7 +659,8 @@ export default class Spaces extends View {
       const text = a.toLowerCase();
       return text === fullName || text === label;
     };
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
+    const hideBranch = !g.linked && (same(raw) || raw === "master" || raw === "main");
+    const branch = hideBranch ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
@@ -758,6 +762,7 @@ export default class Spaces extends View {
           .when(tree, el => el.pl(27))
           .child(this.avatar(w, g, fill, t, tree, project))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(project && !kids ? t.muted : t.foreground)
+            .when(g?.linked, (el) => el.tooltip(g.top))
             .when(tree, (el) => el.flex_shrink(0).max_w(130)).child(label))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t) : div().flex_1())
           .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),

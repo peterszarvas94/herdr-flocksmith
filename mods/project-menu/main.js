@@ -57,8 +57,14 @@ function items(p) {
       } }] : []),
     ];
   }
+  if (p.worktreeFolder) {
+    return [
+      { label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(p.worktreeFolder) },
+      ...(p.branch ? [{ label: "Copy worktree branch", icon: "git-branch", apply: (cx) => cx.write_to_clipboard(p.branch) }] : []),
+    ];
+  }
   if (!p.space) return [];
-  const { space, git, linked, folder } = p;
+  const { space, git, folder } = p;
   return [
     { label: "Rename", icon: "square-pen", command: "space.rename", args: { id: space } },
     { label: "New tab", icon: "plus", command: "tab.new", args: folder ? { space, folder } : { space } },
@@ -67,7 +73,6 @@ function items(p) {
       ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => promptWorktree({ space, folder }) }] : []),
       { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
     ] : []),
-    ...(linked ? [{ label: "Remove worktree", icon: "git-branch", apply: () => worktree(space, "remove") }] : []),
     ...(custom && folder ? [{ label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
     { label: "Close", icon: "x", command: "space.close", args: { id: space }, separator: true },
   ];
