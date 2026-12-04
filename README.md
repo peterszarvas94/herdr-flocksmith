@@ -30,6 +30,8 @@ Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set it
 
 Choose **Close** from a space, tab, pane, or agent’s context menu to close that item.
 
+Click the `↓` count beside a space to run `git pull --ff-only` in its worktree.
+
 ## License and credits
 
 Based on the stock [Herdr desktop app](https://github.com/herdrdev/herdr-app) layout and Spaces and Agents mods, modified for nested tabs and panes, project grouping, and attention indicators. Herdr-derived code is covered by [Apache 2.0](LICENSE-APACHE). The original prototype also used [Herdr Space Folders](https://github.com/jankeesvw/herdr-space-folders); its [MIT notice](LICENSE) is retained.

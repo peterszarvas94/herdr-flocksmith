@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
+import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
 import { ProjectIconPicker, ProjectIconMenu, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 import { regenerateTitle } from "./agent-title.js";
 
@@ -141,6 +141,7 @@ export default class Spaces extends View {
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
     this.pending = new Set(); // where()s to look at next
+    this.pulling = new Set();
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
@@ -557,10 +558,29 @@ export default class Spaces extends View {
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. When the row is full, it
-  // and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t) {
+  pull(g, on, cx) {
+    const key = JSON.stringify([on, g.top]);
+    if (this.pulling.has(key)) return;
+    this.pulling.add(key);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const result = await exec("git", ["pull", "--ff-only"], { cwd: g.top, on, timeout: 120000 });
+        if (result.code !== 0) throw new Error((result.stderr.trim() || result.stdout.trim()).split("\n").pop());
+      } catch (error) {
+        notify({ title: "Couldn’t pull", body: error.message, level: "warning" });
+      } finally {
+        this.pulling.delete(key);
+        this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === g.repo), cx);
+        cx.notify();
+      }
+    });
+  }
+
+  // Hide a branch already named by the space, and the usual master/main.
+  gitTail(g, tree, w, t) {
+    const { id, name, machine: on = null } = w;
+    const pulling = this.pulling.has(JSON.stringify([on, g.top]));
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -582,7 +602,14 @@ export default class Spaces extends View {
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+      .when(g.behind > 0 || pulling, (el) => el.child(h_flex().id(`pull-${id}`).h(20).min_w(20).flex_none()
+        .items_center().justify_center().rounded(4).text_color(t.ansi1)
+        .tooltip(pulling ? "Pulling…" : "Git pull")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+        .when(pulling, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).spin(900)))
+        .when(!pulling, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.pull(g, on, cx)).child(`\u2193${g.behind}`))));
   }
 
   avatar(w, g, fill, t, tree) {
@@ -660,7 +687,7 @@ export default class Spaces extends View {
           .when(tree, el => el.pl(27))
           .child(this.avatar(w, g, fill, t, tree))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .child(g ? this.gitTail(g, tree, w, t) : div().flex_1())
           .when(w.tabs.length > 0 || kids > 0, (el) => el.child(this.foldButton(w.id, open, tree ? this.spaceStatus(w) : status, t))),
       );
   }
