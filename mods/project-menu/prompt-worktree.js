@@ -18,25 +18,6 @@ async function checked(command, args, options) {
   return result.stdout.trim();
 }
 
-async function suggestTitle(agent, task, options) {
-  const prompt = `Give this task a short, plain title. Return only the title, without quotes or Markdown. Do not execute the task.\n\n${task}`;
-  const command = agent.run[0];
-  if (agent.key === "opencode") {
-    const output = await checked(command, ["run", "--archived", "--agent", "title", "--format", "json", "--", prompt], options);
-    return output.split("\n").map((line) => JSON.parse(line))
-      .filter((event) => event.type === "text").map((event) => event.part.text).join("");
-  }
-  if (agent.key === "claude") {
-    return checked(command, ["--print", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-      "--no-session-persistence", "--", prompt], options);
-  }
-  const output = await checked(command, ["--ask-for-approval", "never", "exec", "--sandbox", "read-only",
-    "--ephemeral", "--skip-git-repo-check", "--json", "--", prompt], options);
-  return output.split("\n").map((line) => JSON.parse(line))
-    .filter((event) => event.type === "item.completed" && event.item.type === "agent_message")
-    .map((event) => event.item.text).at(-1) ?? "";
-}
-
 async function worktreeRoot(on) {
   const raw = await readTextFile(`${appHome()}/settings.json`);
   const configured = (raw ? JSON.parse(raw).worktrees?.directory : null) ?? "~/.herdr/worktrees";
@@ -158,7 +139,7 @@ export class PromptWorktree {
     const task = this.input.value().trim();
     const agent = this.agents.get(this.agentKey);
     if (!task || this.busy || !agent?.installed) return;
-    this.busy = "Naming worktree…";
+    this.busy = "Creating worktree…";
     this.error = "";
     cx.notify();
     cx.spawn(async (cx) => {
@@ -174,27 +155,24 @@ export class PromptWorktree {
         const git = (args) => checked("git", args, { cwd: main, on, timeout });
         const base = await git(["symbolic-ref", "--short", "HEAD"]);
         const upstream = await exec("git", ["config", "--get", `branch.${base}.remote`], { cwd: main, on });
-        const rawTitle = await suggestTitle(agent, task, { on, timeout });
-        const title = rawTitle.trim().split(/\r?\n/)[0].replace(/^["`]+|["`]+$/g, "").trim().slice(0, 72);
-        const slug = title.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
+        const summary = task.split(/\r?\n/, 1)[0];
+        const slug = summary.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
           .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55).replace(/-$/, "");
-        if (!slug) throw new Error("The agent didn’t suggest a usable title.");
+        if (!slug) throw new Error("Start the prompt with a short description of the task.");
         const ticket = /\b[A-Z][A-Z0-9]+-\d+\b/.exec(task)?.[0];
-        const kind = /\b(fix|bug|repair|correct)\b/i.test(title) ? "fix" : "feat";
+        const kind = /\b(fix|bug|repair|correct)\b/i.test(summary) ? "fix" : "feat";
         const suffix = ticket && (slug === ticket.toLowerCase() || slug.startsWith(`${ticket.toLowerCase()}-`))
           ? slug.slice(ticket.length + 1) : slug;
         const name = ticket ? [ticket, suffix].filter(Boolean).join("-") : slug;
         const branch = `${kind}/${name}`;
         const path = `${root}/${main.replace(/\\/g, "/").split("/").pop()}/${name}`;
-        this.busy = "Creating worktree…";
-        cx.notify();
         if (upstream.code === 0 && upstream.stdout.trim() !== ".") await git(["fetch", "--", upstream.stdout.trim()]);
         const start = await git(["rev-parse", "--verify", upstream.code === 0 ? "@{upstream}^{commit}" : "HEAD^{commit}"]);
         await git(["worktree", "add", "--no-track", "-b", branch, "--", path, start]);
         const prompt = `Work in this worktree only. Follow the repository’s applicable agent instructions. Do not commit, push, or merge unless asked.\n\n${task}`;
         const argv = [...agent.run, ...(agent.key === "opencode" ? ["--prompt", prompt] : ["--", prompt])];
         closeOverlay(overlay);
-        run("space.new", { name: title, folder: path, machine: on ?? "", argv });
+        run("space.new", { name, folder: path, machine: on ?? "", argv });
       } catch (error) {
         this.error = error.message || String(error);
       } finally {
