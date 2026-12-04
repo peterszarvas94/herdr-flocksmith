@@ -27,6 +27,19 @@
       "description": "Show branch and commit counts. Click the behind count to pull.",
       "default": true
     },
+    "agents_panel": {
+      "kind": "switch",
+      "label": "Agents panel",
+      "default": true,
+      "set": {
+        "on": {
+          "agents": { "hidden": false }
+        },
+        "off": {
+          "agents": { "hidden": true }
+        }
+      }
+    },
     "agent_organization": {
       "kind": "switch",
       "label": "Agent organization",
