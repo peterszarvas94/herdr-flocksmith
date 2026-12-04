@@ -21,12 +21,14 @@ function promptWorktree(source) {
 }
 
 function items(p) {
-  const custom = layoutOptions().sidebar_actions !== false;
+  const options = layoutOptions();
+  const custom = options.sidebar_actions !== false;
+  const confirmed = options.confirm_sidebar_close === false;
   if (p.tab || p.pane || p.terminal) {
     if (!custom) return [];
     const terminal = p.terminal && terminals().find((t) => t.address === p.terminal);
     const pane = p.pane || (p.terminal && !p.tab && panes().find((pane) => pane.terminal === p.terminal)?.pane);
-    const close = p.tab ? { command: "tab.close", args: { id: p.tab } }
+    const close = p.tab ? { command: "tab.close", args: { id: p.tab, confirmed } }
       : pane ? { command: "pane.close", args: { pane } }
       : { command: "terminal.kill", args: { terminal: p.terminal } };
     const canTitle = terminal?.program?.agent;
@@ -74,7 +76,7 @@ function items(p) {
     return [
       { label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(p.worktreeFolder) },
       ...(p.branch ? [{ label: "Copy worktree branch", icon: "git-branch", apply: (cx) => cx.write_to_clipboard(p.branch) }] : []),
-      { label: "Close", icon: "x", command: "space.close", args: { id: p.space }, separator: true },
+      { label: "Close", icon: "x", command: "space.close", args: { id: p.space, confirmed }, separator: true },
     ];
   }
   if (!p.space) return [];
@@ -88,7 +90,7 @@ function items(p) {
       { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
     ] : []),
     ...(custom && folder ? [{ label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
-    { label: "Close", icon: "x", command: "space.close", args: { id: space }, separator: true },
+    { label: "Close", icon: "x", command: "space.close", args: { id: space, confirmed }, separator: true },
   ];
 }
 

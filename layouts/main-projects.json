@@ -51,6 +51,12 @@
       "label": "Sidebar actions",
       "description": "Create worktrees from prompts, manage agent titles, close child items, and copy folder paths.",
       "default": true
+    },
+    "confirm_sidebar_close": {
+      "kind": "switch",
+      "label": "Confirm closing from sidebar",
+      "description": "Ask before closing a space from the sidebar.",
+      "default": true
     }
   },
   "cloned_from": {
