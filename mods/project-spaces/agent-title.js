@@ -2,11 +2,23 @@ import { exec, hc, notify, terminals } from "herdr";
 
 const TITLE_PROMPT = `Give this conversation a short title based on the current task. Use 3–8 words, with no trailing punctuation. In your shell, run hc label "$HC_TERMINAL_ID" "nested-trees.title=Your title here", replacing Your title here with the title. Do not edit any files.`;
 
-async function regenerateOpenCode(terminal) {
+function matchesWindowTitle(windowTitle, title) {
+  if (!title || !windowTitle?.startsWith("OC | ")) return false;
+  const displayed = windowTitle.slice("OC | ".length);
+  return displayed === title || (displayed.endsWith("…") && title.startsWith(displayed.slice(0, -1)));
+}
+
+async function regenerateOpenCode(terminal, retry) {
   const result = await hc(["get", "--json", terminal.address]);
   if (result.code !== 0) throw new Error("Couldn’t read the OpenCode terminal.");
   const info = JSON.parse(result.stdout);
-  if (info.status?.app !== "opencode") throw new Error("Couldn’t identify the current OpenCode session.");
+  if (info.status?.app !== "opencode") {
+    if (retry) {
+      await retry();
+      return regenerateOpenCode(terminal);
+    }
+    throw new Error("Couldn’t identify the current OpenCode session.");
+  }
   const argv = info.foreground?.argv ?? info.argv ?? [];
   if (argv.includes("--standalone")) throw new Error("OpenCode’s standalone server isn’t reachable from Herdr.");
   const flag = (name) => {
@@ -19,16 +31,28 @@ async function regenerateOpenCode(terminal) {
     { on, cwd: info.foreground?.cwd ?? info.cwd, timeout: 90000 });
   const sessionID = /^ses_[A-Za-z0-9]+$/;
   const reported = Object.entries(info.records ?? {}).filter(([id, record]) =>
-    sessionID.test(id) && record.app === "opencode" && record.title === info.status.title,
+    sessionID.test(id) && record.app === "opencode",
   );
-  let session = reported.length === 1 ? reported[0][0] : null;
+  const matching = reported.filter(([, record]) => info.status.title
+    ? record.title === info.status.title
+    : matchesWindowTitle(info.title, record.title));
+  let session = matching.length === 1 ? matching[0][0] : null;
   const resumed = flag("--session") ?? flag("-s");
-  if (!session && !info.status.title && sessionID.test(resumed ?? "")) {
-    // A resumed session hasn't necessarily reported its ID yet. Check its displayed title before using the launch ID.
+  if (!reported.length && sessionID.test(resumed ?? "")) {
+    // The launch ID can go stale after switching sessions. Verify it against the current title.
     const current = await api(["get", `/api/session/${resumed}`]);
-    if (current.code === 0 && info.title === `OC | ${JSON.parse(current.stdout).data?.title}`) session = resumed;
+    if (current.code === 0) {
+      const title = JSON.parse(current.stdout).data?.title;
+      if (info.status.title ? info.status.title === title : matchesWindowTitle(info.title, title)) session = resumed;
+    }
   }
-  if (!session) throw new Error("Couldn’t identify the current OpenCode session.");
+  if (!session) {
+    if (retry) {
+      await retry();
+      return regenerateOpenCode(terminal);
+    }
+    throw new Error("Couldn’t identify the current OpenCode session.");
+  }
   // OpenCode's own Regenerate title action sends an empty title to invoke its title agent.
   const updated = await api(["patch", `/api/session/${session}`, "--data", '{"title":""}']);
   if (updated.code !== 0) throw new Error(updated.stderr.trim() || "OpenCode couldn’t regenerate the title.");
@@ -38,7 +62,7 @@ async function regenerateOpenCode(terminal) {
   }
 }
 
-export async function regenerateTitle(terminal) {
+export async function regenerateTitle(terminal, retry) {
   const agent = terminals().find((t) => t.address === terminal);
   if (agent?.state !== "live" || !agent.program?.agent) {
     notify({ title: "Agent is no longer running", level: "warning" });
@@ -46,7 +70,7 @@ export async function regenerateTitle(terminal) {
   }
   try {
     if (agent.program.key === "opencode") {
-      await regenerateOpenCode(agent);
+      await regenerateOpenCode(agent, retry);
       return;
     }
     // Wait for this turn to finish without interrupting a busy agent.

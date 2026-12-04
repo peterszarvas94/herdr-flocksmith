@@ -187,9 +187,9 @@ export default class Spaces extends View {
     if (pending.includes(address)) return;
     this.titleRequests.add(address);
     setShared(REGENERATING, [...pending, address]);
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
       try {
-        await regenerateTitle(address);
+        await regenerateTitle(address, () => new Promise((resolve) => cx.timer.after(250, resolve)));
       } finally {
         if (this.titleRequests.delete(address)) {
           setShared(REGENERATING, (shared(REGENERATING) ?? []).filter((id) => id !== address));
