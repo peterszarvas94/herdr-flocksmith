@@ -1,8 +1,8 @@
-# Flocksmith
+# flocksmith
 
 A [Herdr](https://herdr.dev/) desktop layout with configurable space trees, project icons, Git controls, and agent actions.
 
-![Flocksmith in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
+![flocksmith in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
 
 ## Install
 
@@ -14,11 +14,13 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/pet
 
 For a manual install, copy `layouts/main-projects.json` and the directories under `mods/` into the corresponding directories in your Herdr app home. Merge the `layout:main-projects` section of `keys.json` into your existing keymap if you want space navigation to follow the sidebar order. Check the mods with `herdr-app check <mod directory>`, then run `herdr-app do layout.switch --name main-projects`.
 
-Requires Herdr desktop 0.1.20 or later. Flocksmith uses Herdr's built-in theme, icons, and workspace panels.
+Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, icons, and workspace panels.
 
 ## Settings
 
-Open **Settings → Look** while Flocksmith is active. The five switches turn the Spaces tree, project and worktree icons, Git controls, agent organization, and sidebar actions on or off. All are on by default.
+Open **Settings → Look** while flocksmith is active. The five switches turn the Spaces tree, project and worktree icons, Git controls, agent organization, and sidebar actions on or off. All are on by default.
+
+Choose **Default agent** for worktrees created from a prompt. OpenCode, Claude Code, and Codex are supported.
 
 ## Project icons
 
@@ -33,6 +35,8 @@ Nested worktrees use Herdr’s Git branch icon. A worktree shown on its own uses
 Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set its sidebar title yourself, or **Regenerate title** to have the agent write it. A pulsing ellipsis appears beside the current title during regeneration. OpenCode uses its built-in title agent. Other agents get a title request when idle. Right-click a space to open a terminal tab or copy its folder path.
 
 Choose **Close** from a space, tab, pane, or agent’s context menu to close that item.
+
+On a Git project, choose **New worktree from prompt…** and describe the task. The default agent suggests a title. flocksmith names the branch and folder from it, creates the worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream), and starts the agent there with the task.
 
 Click the `↓` count beside a space to run `git pull --ff-only` in its worktree.
 

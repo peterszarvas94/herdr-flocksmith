@@ -403,7 +403,7 @@ export default class Spaces extends View {
 
   menu(w, g) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 260,
+    openOverlay({ mod: "project-menu", kind: "popup", width: 250, height: 260,
       props: { space: w.id, git: Boolean(g), linked: g?.linked ?? false, folder: place(w, panes()) } });
   }
 

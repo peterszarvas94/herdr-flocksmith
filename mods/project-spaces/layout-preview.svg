@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170" viewBox="0 0 320 170">
+  <rect width="320" height="170" fill="#14171c"/>
+  <path d="M126 0v170m-126-67h126" stroke="#424854"/>
+  <g fill="#c6ceda" font-family="sans-serif" font-size="12" font-weight="600">
+    <text x="12" y="21">Spaces</text>
+    <text x="12" y="122">Agents</text>
+  </g>
+  <rect x="12" y="31" width="12" height="12" rx="3" fill="#55bfa9"/>
+  <rect x="31" y="34" width="62" height="6" rx="3" fill="#c6ceda"/>
+  <path d="M18 45v46h12m-12-29h12m-12 15h12" fill="none" stroke="#596578" stroke-width="2"/>
+  <rect x="28" y="70" width="88" height="14" rx="4" fill="#2c3b4e"/>
+  <g fill="#7588a2">
+    <rect x="36" y="59" width="54" height="5" rx="2.5"/>
+    <rect x="36" y="89" width="48" height="5" rx="2.5"/>
+    <rect x="27" y="133" width="63" height="5" rx="2.5"/>
+    <rect x="36" y="150" width="50" height="5" rx="2.5"/>
+  </g>
+  <rect x="36" y="75" width="61" height="5" rx="2.5" fill="#b3cef0"/>
+  <path d="M17 141v11h10" fill="none" stroke="#596578" stroke-width="2"/>
+  <circle cx="17" cy="135" r="4" fill="#e4b578"/>
+  <circle cx="28" cy="152" r="3" fill="#55bfa9"/>
+  <rect x="136" y="28" width="83" height="130" rx="5" fill="#1d222b" stroke="#4a5669"/>
+  <rect x="226" y="28" width="83" height="130" rx="5" fill="#1d222b" stroke="#4a5669"/>
+  <g fill="#3b4a60">
+    <rect x="136" y="10" width="40" height="12" rx="4"/>
+    <rect x="181" y="10" width="40" height="12" rx="4"/>
+    <rect x="146" y="47" width="52" height="4" rx="2"/>
+    <rect x="146" y="56" width="61" height="4" rx="2"/>
+    <rect x="236" y="47" width="56" height="4" rx="2"/>
+    <rect x="236" y="56" width="42" height="4" rx="2"/>
+  </g>
+  <path d="m146 75 4 4-4 4m8 0h8m74-8 4 4-4 4m8 0h8" fill="none" stroke="#55bfa9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
+import { PromptWorktree } from "./prompt-worktree.js";
 
 function worktree(space, action) {
   openOverlay({
@@ -37,6 +38,9 @@ function items(p) {
     { label: "New tab", icon: "plus", command: "tab.new", args: folder ? { space, folder } : { space } },
     ...(git ? [
       { label: "New worktree", icon: "git-branch", apply: () => worktree(space, "new") },
+      ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => openOverlay({
+        mod: "project-menu", kind: "dialog", width: 520, props: { promptWorktree: true, space, folder },
+      }) }] : []),
       { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
     ] : []),
     ...(linked ? [{ label: "Remove worktree", icon: "git-branch", apply: () => worktree(space, "remove") }] : []),
@@ -47,7 +51,12 @@ function items(p) {
 
 export default class ProjectMenu extends View {
   init(_props, cx) {
-    const { rename } = props() ?? {};
+    const options = props() ?? {};
+    if (options.promptWorktree) {
+      this.promptWorktree = new PromptWorktree(options, cx);
+      return;
+    }
+    const { rename } = options;
     if (rename) {
       const terminal = terminals().find((t) => t.address === rename);
       const value = terminal?.labels?.["nested-trees.title"] || terminal?.title?.replace(/^OC \| /, "") || "";
@@ -126,6 +135,7 @@ export default class ProjectMenu extends View {
 
   render() {
     const t = theme();
+    if (this.promptWorktree) return this.promptWorktree.render(t);
     if (this.input) return this.renameDialog(t);
     const list = items(props() ?? {});
     const shortcuts = keys();
