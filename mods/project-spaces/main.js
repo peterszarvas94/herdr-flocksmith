@@ -187,6 +187,7 @@ export default class Spaces extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.spaceFolded = new Set(JSON.parse(localStorage.getItem("spaces.folded") ?? "[]")); } catch { this.spaceFolded = new Set(); }
     this.seen = [];
+    this.removingProjects = new Map();
     this.titleRequests = new Set();
     // A previous app process may have exited with a title request in flight.
     if (shared(REGENERATING)?.length) setShared(REGENERATING, []);
@@ -202,6 +203,14 @@ export default class Spaces extends View {
         if (command.startsWith("regenerate:")) {
           if (layoutOptions().sidebar_actions !== false) this.startTitleRequest(command.slice("regenerate:".length), cx);
           continue;
+        }
+        if (command.startsWith("remove:")) {
+          const [repo, spaceIds] = JSON.parse(command.slice("remove:".length));
+          const open = new Set(spaces().map((space) => space.id));
+          this.removingProjects.set(repo, spaceIds);
+          for (const id of spaceIds) {
+            if (open.has(id)) run("space.close", { id, confirmed: true });
+          }
         }
         if (command === "next" || command === "prev") {
           if (layoutOptions().spaces_tree === false) run(`space.${command}`);
@@ -444,10 +453,11 @@ export default class Spaces extends View {
     });
   }
 
-  menu({ w, g, project, main, kids }) {
+  menu({ w, g, project, main, spaceIds }) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260,
-      props: project ? { project, main, empty: !kids }
+    const folderActions = project ? projectFolders().filter(({ machine }) => machine === (project.machine ?? null)).length : 0;
+    openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260 + 31 * folderActions,
+      props: project ? { project, main, spaceIds }
         : g?.linked ? { space: w.id, worktreeFolder: g.top, branch: g.branch !== "(detached)" ? g.branch : null }
         : { space: w.id, git: Boolean(g), folder: place(w, panes()) } });
   }
@@ -504,6 +514,15 @@ export default class Spaces extends View {
       return [{ w, i, key, g }];
     });
     const projects = { ...stored };
+    if (this.removingProjects.size) {
+      const open = new Set(sp.map((space) => space.id));
+      for (const [repo, spaceIds] of this.removingProjects) {
+        if (spaceIds.some((id) => open.has(id))) continue;
+        // Wait for Herdr to close the spaces so they don't re-add the project.
+        delete projects[repo];
+        this.removingProjects.delete(repo);
+      }
+    }
     const groups = new Map();
     const roots = [];
     const groupedRepos = new Map();
@@ -526,7 +545,7 @@ export default class Spaces extends View {
     }
     this.groupedRepos = groupedRepos;
     if (this.options.keep_empty_projects !== false) {
-      const inactive = Object.values(stored).filter(({ repo }) => !groups.has(repo)).sort((a, b) => a.index - b.index);
+      const inactive = Object.values(projects).filter(({ repo }) => !groups.has(repo)).sort((a, b) => a.index - b.index);
       for (const { repo, index } of inactive) {
         roots.splice(index, 0, { repo, rows: [], main: null });
       }
@@ -535,7 +554,7 @@ export default class Spaces extends View {
     const header = (project, i, rows, main) => {
       const { repo, name, folder, machine } = project;
       const w = { id: `project-${repo}`, name, folder, machine, tabs: [] };
-      return { w, i, project, main: main?.w.id, kids: rows.length, status: statusOf(rows) };
+      return { w, i, project, main: main?.w.id, kids: rows.length, spaceIds: rows.map(({ w }) => w.id), status: statusOf(rows) };
     };
     const sections = new Map();
     const out = [];

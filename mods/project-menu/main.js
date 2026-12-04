@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, setShared, shared, terminals, theme } from "herdr";
+import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
 import { PromptWorktree } from "./prompt-worktree.js";
 import { bindPromptPaste, promptInput } from "./prompt-input.js";
 
@@ -40,10 +40,11 @@ function items(p) {
   }
   if (p.project) {
     const { repo, name, named, folder, machine } = p.project;
-    const { main } = p;
+    const { main, spaceIds } = p;
     const folders = (shared("project-spaces.folders") ?? []).filter((entry) => entry.machine === (machine ?? null));
     const currentFolder = folders.find((entry) => entry.repos.includes(repo));
     const file = (id) => `project-spaces.file-project:${JSON.stringify([repo, id])}`;
+    const remove = `project-spaces.remove:${JSON.stringify([repo, spaceIds])}`;
     return [
       main ? { label: "New tab", icon: "plus", command: "tab.new", args: { space: main, folder } }
         : { label: "Open main worktree", icon: "plus", apply: () => run("space.new", { name: named ? name : "", folder, machine: machine ?? "" }) },
@@ -56,11 +57,17 @@ function items(p) {
       ...folders.filter((entry) => entry !== currentFolder)
         .map((entry) => ({ label: `Move to ${entry.name}`, icon: "folder", command: file(entry.id) })),
       ...(currentFolder ? [{ label: "Move out of folder", icon: "folder", command: file(null) }] : []),
-      ...(p.empty ? [{ label: "Remove from sidebar", icon: "x", separator: true, apply: () => {
-        const projects = { ...shared("flocksmith.projects") };
-        delete projects[repo];
-        setShared("flocksmith.projects", projects);
-      } }] : []),
+      { label: "Remove from sidebar", icon: "x", separator: true, apply: () => {
+        if (!spaceIds.length) return run(remove);
+        openOverlay({
+          mod: "confirm", kind: "dialog", width: 420, height: 150,
+          props: {
+            title: "Remove project from sidebar?",
+            detail: `This closes all open spaces in ${name} and ends their terminals.`,
+            command: { name: remove },
+          },
+        });
+      } },
     ];
   }
   if (p.worktreeFolder) {
