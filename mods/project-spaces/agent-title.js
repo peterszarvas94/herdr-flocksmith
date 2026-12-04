@@ -46,6 +46,21 @@ async function regenerateOpenCode(terminal, retry) {
       if (info.status.title ? info.status.title === title : matchesWindowTitle(info.title, title)) session = resumed;
     }
   }
+  if (!session && !retry && !reported.length && info.title?.startsWith("OC | ")) {
+    // An idle TUI may restore its last session without a launch ID or a session report.
+    const displayed = info.title.slice("OC | ".length);
+    const search = info.status.title || displayed.replace(/…$/, "");
+    if (search) {
+      const current = await api(["get", `/api/session?limit=2&search=${encodeURIComponent(search)}`]);
+      if (current.code !== 0) throw new Error(current.stderr.trim() || "Couldn’t look up the OpenCode session.");
+      const { data } = JSON.parse(current.stdout);
+      if (data?.length === 1 && sessionID.test(data[0].id) && matchesWindowTitle(info.title, data[0].title)) {
+        const latest = await hc(["get", "--json", terminal.address]);
+        const now = latest.code === 0 && JSON.parse(latest.stdout);
+        if (now?.status?.app === "opencode" && now.title === info.title) session = data[0].id;
+      }
+    }
+  }
   if (!session) {
     if (retry) {
       await retry();
