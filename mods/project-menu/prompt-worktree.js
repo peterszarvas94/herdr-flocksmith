@@ -1,8 +1,10 @@
-import { div } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, closeOverlay, exec, home, knownAgents, layoutOptions, readTextFile, run, spaces } from "herdr";
+import { div, image, svg } from "gpui-kit";
+import { h_flex, v_flex, InputState, Popup, Select } from "gpui-base";
+import { appHome, closeOverlay, exec, home, knownAgents, readTextFile, run, setShared, shared, spaces } from "herdr";
+import { promptInput } from "./prompt-input.js";
 
-const AGENTS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex" };
+const AGENTS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+const DEFAULT_AGENT = "flocksmith.prompt-worktree.agent";
 
 async function checked(command, args, options) {
   const result = await exec(command, args, options);
@@ -51,18 +53,107 @@ async function worktreeRoot(on) {
 export class PromptWorktree {
   constructor(options, cx) {
     this.options = options;
-    this.agentKey = layoutOptions().default_agent ?? "opencode";
+    const saved = shared(DEFAULT_AGENT);
+    this.agentKey = Object.hasOwn(AGENTS, saved) ? saved : "opencode";
+    this.agents = new Map();
     this.input = InputState.new({ placeholder: "What are you working on?" });
     this.input.on("change", (_e, cx) => { this.error = ""; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.create(cx));
     this.handle = cx.focus_handle();
+    this.agentHandle = cx.focus_handle();
+    this.agentListHandle = cx.focus_handle();
     this.input.focus();
-    cx.timer.after(600, () => { if (!this.busy) this.input.focus(); });
+    cx.timer.after(600, () => { if (!this.busy && !this.agentOpen) this.input.focus(); });
+    cx.spawn(async (cx) => {
+      try {
+        const source = spaces().find((s) => s.id === options.space);
+        if (!source) throw new Error("The project space is no longer available.");
+        const [agents, previous] = await Promise.all([
+          knownAgents({ on: source.machine }),
+          readTextFile(`${appHome()}/settings.json`).then((raw) => JSON.parse(raw ?? "{}").layouts?.["main-projects"]?.default_agent)
+            .catch(() => undefined),
+        ]);
+        if (!Object.hasOwn(AGENTS, saved) && Object.hasOwn(AGENTS, previous)) this.agentKey = previous;
+        this.agents = new Map(agents.map((agent) => [agent.key, agent]));
+      } catch (error) {
+        this.error = error.message || String(error);
+      }
+      this.agentsLoaded = true;
+      cx.notify();
+    });
+  }
+
+  chooseAgent(key, cx) {
+    if (!this.agents.get(key)?.installed) return;
+    this.agentKey = key;
+    this.agentOpen = false;
+    this.error = "";
+    setShared(DEFAULT_AGENT, key);
+    // Let Select finish restoring focus as the popup closes.
+    cx.timer.after(20, () => { if (!this.agentOpen) this.input.focus(); });
+    cx.notify();
+  }
+
+  agentPicker(t) {
+    const keys = Object.keys(AGENTS);
+    const available = keys.filter((key) => this.agents.get(key)?.installed);
+    const show = (open, cx) => {
+      if (this.busy) return;
+      this.agentOpen = open;
+      if (open) this.agentHighlight = available.includes(this.agentKey) ? this.agentKey : available[0];
+      cx.notify();
+    };
+    const icon = (key) => {
+      const agent = this.agents.get(key);
+      return agent?.tint ? svg(agent.icon).size(14).text_color(t.foreground) : image(agent?.icon ?? `icons/${key}.svg`).size(14);
+    };
+    const trigger = h_flex().id("prompt-agent-trigger").w(180).h(32).px(9).gap(8).items_center().rounded(6).border_1().border_color(t.input)
+      .bg(t.background).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.agentHandle.focus();
+        show(!this.agentOpen, cx);
+        if (this.agentOpen) cx.timer.after(20, () => { if (this.agentOpen) this.agentListHandle.focus(); });
+      })
+      .child(icon(this.agentKey))
+      .child(div().flex_1().child(AGENTS[this.agentKey]))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(t.dim));
+    const list = v_flex().id("prompt-agent-list").track_focus(this.agentListHandle).role("list")
+      .w(180).p(4).bg(t.popover).rounded(6).border_1().border_color(t.border)
+      .on_key_down((e, cx) => {
+        if (e.key === "enter") {
+          cx.stop_propagation();
+          this.chooseAgent(this.agentHighlight, cx);
+          return;
+        }
+        const step = e.key === "down" ? 1 : e.key === "up" ? -1 : 0;
+        if (!step || !available.length) return;
+        const at = available.indexOf(this.agentHighlight);
+        this.agentHighlight = available[(at + step + available.length) % available.length];
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .children(keys.map((key) => {
+        const installed = this.agents.get(key)?.installed;
+        return h_flex().id(`prompt-agent-${key}`).role("list_box_option").aria_selected(this.agentKey === key)
+          .h(30).px(7).gap(7).items_center().rounded(4).text_color(installed ? t.foreground : t.dim)
+          .when(key === this.agentHighlight, (el) => el.bg(t.selected).aria_active_descendant())
+          .when(installed, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.chooseAgent(key, cx)))
+          .child(icon(key)).child(div().flex_1().child(AGENTS[key]))
+          .when(!installed, (el) => el.child(div().text_size(10).child(this.agentsLoaded ? "Not installed" : "…")));
+      }));
+    return Select.new("prompt-agent").accessibility_label("Agent")
+      .open(Boolean(this.agentOpen)).track_focus(this.agentHandle).content_focus_handle(this.agentListHandle)
+      .on_open_change(show)
+      .on_confirm((_e, cx) => this.chooseAgent(this.agentHighlight, cx))
+      .child(Popup.new("prompt-agent-options", trigger).anchor("top_left")
+        .when(this.agentOpen, (el) => el.content(list)));
   }
 
   create(cx) {
     const task = this.input.value().trim();
-    if (!task || this.busy) return;
+    const agent = this.agents.get(this.agentKey);
+    if (!task || this.busy || !agent?.installed) return;
     this.busy = "Naming worktree…";
     this.error = "";
     cx.notify();
@@ -72,13 +163,10 @@ export class PromptWorktree {
         const source = spaces().find((s) => s.id === space);
         if (!source || !folder) throw new Error("The project space is no longer available.");
         const on = source.machine ?? null, timeout = 120000;
-        const [agents, checkouts, root] = await Promise.all([
-          knownAgents({ on }),
+        const [checkouts, root] = await Promise.all([
           checked("git", ["worktree", "list", "--porcelain", "-z"], { cwd: folder, on }),
           worktreeRoot(on),
         ]);
-        const agent = agents.find((a) => a.key === this.agentKey && a.installed);
-        if (!agent) throw new Error(`${AGENTS[this.agentKey]} isn’t installed on this machine.`);
         const main = checkouts.split("\0").find((record) => record.startsWith("worktree "))?.slice(9);
         if (!main) throw new Error("Couldn’t find the main checkout.");
         const git = (args) => checked("git", args, { cwd: main, on, timeout });
@@ -115,7 +203,7 @@ export class PromptWorktree {
   }
 
   render(t) {
-    const ready = Boolean(this.input.value().trim()) && !this.busy;
+    const ready = Boolean(this.input.value().trim()) && !this.busy && this.agents.get(this.agentKey)?.installed;
     const button = (id, label, primary) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
       .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().child(label);
@@ -124,13 +212,16 @@ export class PromptWorktree {
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
-        if (!this.busy) closeOverlay(this.options.overlay);
+        if (this.agentOpen) {
+          this.agentOpen = false;
+          this.agentHandle.focus();
+          cx.notify();
+        } else if (!this.busy) closeOverlay(this.options.overlay);
       })
-      .child(h_flex().items_center().justify_between()
-        .child(div().text_size(15).font_semibold().child("New worktree from prompt"))
-        .child(div().text_size(11.5).text_color(t.dim).child(AGENTS[this.agentKey])))
-      .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(t.accent)
-        .bg(t.background).text_size(12.8).text_color(t.foreground))
+      .child(div().text_size(15).font_semibold().child("New worktree from prompt"))
+      .child(promptInput(this.input, t, t.accent, this.busy))
+      .child(h_flex().items_center().justify_between().child(div().text_size(12).text_color(t.dim).child("Agent"))
+        .child(this.agentPicker(t)))
       .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error)))
       .child(h_flex().gap(8).justify_end()
         .child(button("prompt-worktree-cancel", "Cancel", false)

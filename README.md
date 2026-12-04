@@ -20,8 +20,6 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 Open **Settings → Look** while flocksmith is active. The five switches turn the Spaces tree, project and worktree icons, Git controls, agent organization, and sidebar actions on or off. All are on by default.
 
-Choose **Default agent** for worktrees created from a prompt. OpenCode, Claude Code, and Codex are supported.
-
 ## Project icons
 
 Right-click a project avatar in **Spaces** for **Change icon…**, **Remove icon**, and its colors. In the picker, choose a repository image, or type a path starting with `~/` or `/` to browse folders on the project's machine. **Search subfolders** finds every image below the current folder, skipping `node_modules` and anything git ignores. PNG, SVG, ICO, JPEG, WebP, and GIF are supported. The machine that holds the image needs ImageMagick (`magick`), and `rsvg-convert` for SVG.
@@ -36,7 +34,7 @@ Right-click an agent in **Spaces** or **Agents** and choose **Rename** to set it
 
 Choose **Close** from a space, tab, pane, or agent’s context menu to close that item.
 
-On a Git project, choose **New worktree from prompt…** and describe the task. The default agent suggests a title. flocksmith names the branch and folder from it, creates the worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream), and starts the agent there with the task.
+On a Git project, choose **New worktree from prompt…** and describe the task. Choose OpenCode, Claude Code, or Codex from the **Agent** dropdown. flocksmith remembers your choice, asks the agent for a title, then creates the branch and worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream). The selected agent starts there with the task.
 
 Click the `↓` count beside a space to run `git pull --ff-only` in its worktree.
 
