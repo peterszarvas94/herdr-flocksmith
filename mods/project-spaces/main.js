@@ -620,9 +620,9 @@ export default class Spaces extends View {
           .on_click((_e, cx) => this.pull(g, on, cx)).child(`\u2193${g.behind}`))));
   }
 
-  avatar(w, g, fill, t) {
+  avatar(w, g, fill, t, tree) {
     const tile = h_flex().size(18).flex_none().items_center().justify_center();
-    if (this.options.project_icons !== false && g?.linked) {
+    if (this.options.project_icons !== false && tree) {
       return tile.child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim));
     }
     const project = g?.repo ?? JSON.stringify([w.machine, "space", w.id]);
@@ -693,7 +693,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(tree, el => el.pl(27))
-          .child(this.avatar(w, g, fill, t))
+          .child(this.avatar(w, g, fill, t, tree))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, w, t) : div().flex_1())
           .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),
