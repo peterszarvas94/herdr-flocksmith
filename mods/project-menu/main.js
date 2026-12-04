@@ -45,6 +45,7 @@ function items(p) {
     const { main, spaceIds } = p;
     const remove = `project-spaces.remove:${JSON.stringify([repo, spaceIds])}`;
     return [
+      ...(main ? [{ label: "Rename project", icon: "square-pen", command: "space.rename", args: { id: main } }] : []),
       main ? { label: "New tab", icon: "plus", command: "tab.new", args: { space: main, folder } }
         : { label: "Open main worktree", icon: "plus", apply: () => run("space.new", { name: named ? name : "", folder, machine: machine ?? "" }) },
       ...(main ? [
@@ -74,9 +75,9 @@ function items(p) {
     ];
   }
   if (!p.space) return [];
-  const { space, git, folder } = p;
+  const { space, git, folder, renameLabel = "Rename" } = p;
   return [
-    { label: "Rename", icon: "square-pen", command: "space.rename", args: { id: space } },
+    ...(renameLabel ? [{ label: renameLabel, icon: "square-pen", command: "space.rename", args: { id: space } }] : []),
     { label: "New tab", icon: "plus", command: "tab.new", args: folder ? { space, folder } : { space } },
     ...(git ? [
       { label: "New worktree", icon: "git-branch", apply: () => worktree(space, "new") },
