@@ -444,12 +444,14 @@ export default class Spaces extends View {
     });
   }
 
-  menu({ w, g, project, main, spaceIds }) {
+  menu({ w, g, project, main, spaceIds, mainWorktree, tree }) {
+    // In the flat list the main worktree row shows the project name.
+    const renameLabel = mainWorktree ? (tree ? null : "Rename project") : "Rename";
     // A popup is as tall as its items; height is only the most.
     openOverlay({ mod: "project-menu", kind: "popup", width: 260, height: 260,
       props: project ? { project, main, spaceIds }
         : g?.linked ? { space: w.id, worktreeFolder: g.top, branch: g.branch !== "(detached)" ? g.branch : null }
-        : { space: w.id, git: Boolean(g), folder: place(w, panes()) } });
+        : { space: w.id, git: Boolean(g), folder: place(w, panes()), renameLabel } });
   }
 
   openMain(project) {
@@ -506,7 +508,10 @@ export default class Spaces extends View {
       }
       const group = groups.get(repo);
       group.rows.push(row);
-      if (g ? !g.linked : known.folder === w.folder) group.main ??= row;
+      if (!group.main && (g ? !g.linked : known.folder === w.folder)) {
+        row.mainWorktree = true;
+        group.main = row;
+      }
     }
     this.groupedRepos = groupedRepos;
     if (this.options.keep_empty_projects !== false) {
