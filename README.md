@@ -4,7 +4,7 @@
 
 A [Herdr](https://herdr.dev/) desktop layout with configurable space trees, project icons, Git controls, and agent actions.
 
-![flocksmith in Herdr: a project with two worktrees, split panes, and a nested sub-agent](preview.png)
+![flocksmith in Herdr: dragging Lantern below Moss Garden with its worktrees](preview.png)
 
 ## Install
 
