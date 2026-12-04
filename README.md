@@ -22,11 +22,11 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 Open **Settings → Look** while flocksmith is active. Turn **Agents panel** off to give Spaces the full sidebar list area. Turn **Spaces tree** off for a flat list, or **Keep empty projects** off to hide projects without open worktrees. Project and worktree icons, Git controls, agent organization, and sidebar actions have their own switches. All are on by default.
 
-## Project groups
+## Project folders
 
-The **Spaces** tree can put several repositories under one collapsible heading per machine. Use each worktree’s own menu for Git actions. Right-click the group heading to change its icon or background independently of its member repos.
+Click **New folder** beside the **+** on a machine’s row in **Spaces**, then name the folder and drag project headings onto it. If you have no remote machines, **New folder** is in the **Spaces** header. Projects keep their worktrees, icons, and Git actions. Right-click a project to move it to or out of a folder. Right-click a folder to rename it, change its icon, or delete it. Deleting a folder puts its projects back in Spaces.
 
-In your local `layouts/main-projects.json`, add `project_groups` to the `project-spaces` block’s `content.props`. Each group has a stable `id` (used to save its icon), a `label`, and a `members` list. Give each member a `label` and set `commonDir` to the output of `git rev-parse --path-format=absolute --git-common-dir` in that repo. Omit `machine` to match that path on any machine, set it to `null` for this computer only, or use a Herdr machine name.
+Folders are saved locally. Existing `project_groups` layout settings still work; a project in a folder takes precedence over that setting.
 
 ## Project icons
 
