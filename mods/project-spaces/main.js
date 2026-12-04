@@ -601,6 +601,48 @@ export default class Spaces extends View {
     setShared(PROJECT_ORDER, [...all].map((id) => visible.has(id) ? next.next().value : id));
   }
 
+  projectDropArea(el, row, id, onMove, onUp) {
+    const machine = row.w.machine ?? null;
+    const target = row.parent ?? row.w.id;
+    const ids = this.options.spaces_tree !== false ? this.headings?.get(machine) : null;
+    const eligible = ids?.length > 1 && ids.includes(target);
+    if (!eligible && !onUp) return el;
+
+    const placement = (drag, e) => {
+      if (!drag?.moved || !eligible || drag.machine !== machine || drag.id === target) return null;
+      const sourceIndex = ids.indexOf(drag.id);
+      if (sourceIndex === -1) return null;
+      // A descendant moves the project past the entire branch it belongs to.
+      return id === target ? e.local_position.y >= e.bounds.height / 2 : sourceIndex < ids.indexOf(target);
+    };
+    return el
+      .on_mouse_move((e, cx) => {
+        const drag = this.projectDrag;
+        if (!drag?.moved) { onMove?.(e, cx); return; }
+        const after = placement(drag, e);
+        if (after === null || (drag.targetRow === id && drag.after === after)) return;
+        drag.target = target;
+        drag.targetRow = id;
+        drag.after = after;
+        cx.notify();
+      })
+      .on_hover((hovered, cx) => {
+        const drag = this.projectDrag;
+        if (hovered || drag?.targetRow !== id) return;
+        drag.target = null;
+        drag.targetRow = null;
+        cx.notify();
+      })
+      .on_mouse_up("left", (e, cx) => {
+        const drag = this.projectDrag;
+        if (!drag?.moved) { onUp?.(e, cx); return; }
+        const after = placement(drag, e);
+        this.projectDrag = null;
+        if (after !== null) this.moveHeading(ids, drag.id, target, after);
+        cx.notify();
+      });
+  }
+
   groupSection(sections, out, group, project, i) {
     const { machine, folder } = project;
     const id = `project-group-${JSON.stringify([machine ?? null, group.id])}`;
@@ -876,7 +918,7 @@ export default class Spaces extends View {
     const color = this.options.project_icons === false ? SPACE_COLORS[i % SPACE_COLORS.length]
       : projectGroup ? avatarColor({ projectGroup: true, project: projectGroup }) : project?.color ?? colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-    return v_flex()
+    const el = v_flex()
       .relative()
       .id(`space-${w.id}`)
       .px(8)
@@ -900,54 +942,10 @@ export default class Spaces extends View {
         .when(drag?.id === w.id && drag.moved, (el) => el.cursor_grabbing().opacity(0.5))
         .on_mouse_down("left", (e) => {
           this.projectDrag = { id: w.id, machine, start: e.position, moved: false, target: null };
-        })
-        .on_mouse_move((e, cx) => {
-          const current = this.projectDrag;
-          if (!current?.moved || current.machine !== machine || current.id === w.id) return;
-          const after = e.local_position.y >= e.bounds.height / 2;
-          if (current.target === w.id && current.after === after) return;
-          current.target = w.id;
-          current.after = after;
-          cx.notify();
-        })
-        .on_hover((hovered, cx) => {
-          if (hovered || this.projectDrag?.target !== w.id) return;
-          this.projectDrag.target = null;
-          cx.notify();
-        })
-        .on_mouse_up("left", (e, cx) => {
-          const current = this.projectDrag;
-          if (!current) return;
-          this.projectDrag = null;
-          if (current.moved && current.machine === machine && current.id !== w.id && ids.includes(current.id)) {
-            this.moveHeading(ids, current.id, w.id, e.local_position.y >= e.bounds.height / 2);
-          } else if (!current.moved && current.id === w.id) {
-            activate(cx);
-          }
-          cx.notify();
         }))
       .when(!heading, (el) => el.on_mouse_down("left", () => {
         this.pressed = w.id;
         this.over = w.id;
-      })
-      .on_mouse_move((_e, cx) => {
-        const source = spaces().find(s => s.id === this.pressed);
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
-        if (this.pressed !== null && this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.pressed;
-        const over = this.over;
-        this.pressed = null;
-        this.over = null;
-        if (from !== null && over === w.id && from !== w.id) {
-          const index = spaces().findIndex(s => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
-        cx.notify();
       }))
       .when(!projectGroup, (el) => el.on_mouse_down("right", () => this.menu(row)))
       .when(projectGroup && this.options.project_icons !== false, (el) => el.on_mouse_down("right", () => this.editIcon(row, fill)))
@@ -967,8 +965,33 @@ export default class Spaces extends View {
           .when(Boolean(memberLabel), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(memberLabel)))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t, Boolean(memberLabel)) : div().flex_1())
           .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),
-            (el) => el.child(this.foldButton(w.id, open, heading ? status : this.spaceStatus(w), t))),
+             (el) => el.child(this.foldButton(w.id, open, heading ? status : this.spaceStatus(w), t))),
       );
+    if (heading) {
+      return this.projectDropArea(el, row, w.id, null, draggable ? (_e, cx) => {
+        if (this.projectDrag?.id !== w.id) return;
+        this.projectDrag = null;
+        activate(cx);
+      } : null);
+    }
+    return this.projectDropArea(el, row, w.id, (_e, cx) => {
+      const source = spaces().find(s => s.id === this.pressed);
+      const over = source && (source.machine ?? null) === machine ? w.id : null;
+      if (this.pressed !== null && this.over !== over) {
+        this.over = over;
+        cx.notify();
+      }
+    }, (_e, cx) => {
+      const from = this.pressed;
+      const over = this.over;
+      this.pressed = null;
+      this.over = null;
+      if (from !== null && over === w.id && from !== w.id) {
+        const index = spaces().findIndex(s => s.id === w.id);
+        if (index !== -1) run("space.move", { id: from, index: index + 1 });
+      } else if (from === w.id) run("space.select", { id: w.id });
+      cx.notify();
+    });
   }
 
   toggleFold(id, cx) {
@@ -1024,7 +1047,7 @@ export default class Spaces extends View {
       const regenerating = this.regenerating.has(p?.terminal);
       if (on) this.activeAt = index;
       index++;
-      return h_flex()
+      const el = h_flex()
         .relative()
         .id(id)
         .pl(left)
@@ -1054,6 +1077,7 @@ export default class Spaces extends View {
         .when(status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
         .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
         .when(Boolean(fold), (el) => el.child(fold));
+      return this.projectDropArea(el, r, id);
     };
     return w.tabs.flatMap((tab, n) => {
       const mine = byTab.get(tab.id) ?? [];
