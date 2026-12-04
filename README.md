@@ -44,6 +44,8 @@ Choose **Close** from a worktree, tab, pane, or agent’s context menu.
 
 **Spaces** groups the main and linked worktrees under their project. Linked worktrees use their Git branch as the row label. Right-click a linked worktree to **Copy folder path** or **Copy worktree branch**. Each worktree has its own tabs and panes. Empty projects stay in the sidebar; click one to open its main worktree. Right-click a project and choose **Remove from sidebar**. If it has open worktrees, Herdr asks before closing their spaces and terminals. The Git worktrees stay on disk.
 
+Drag a project or group heading onto the top or bottom half of another heading on the same machine to drop it before or after. Its worktrees move with it, and Herdr remembers the order.
+
 On a Git project, choose **New worktree from prompt…** and describe the task. Choose OpenCode, Claude Code, or Codex from the **Agent** dropdown. flocksmith remembers your choice, uses up to five hyphen-separated parts from the first line and any ticket ID to name the branch and folder, and creates the worktree from the main checkout’s upstream (or its local HEAD if there’s no upstream). The selected agent starts there with the full prompt.
 
 ## Git controls

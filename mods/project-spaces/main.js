@@ -12,6 +12,7 @@ import { projectGroups, groupMember } from "./project-groups.js";
 import { regenerateTitle } from "./agent-title.js";
 
 const REGENERATING = "nested-trees.regenerating";
+const PROJECT_ORDER = "flocksmith.project-order";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -171,6 +172,7 @@ export default class Spaces extends View {
     this.born = {};
     this.pressed = null;
     this.over = null;
+    this.projectDrag = null;
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
@@ -517,7 +519,7 @@ export default class Spaces extends View {
     const header = (project, i, rows, main) => {
       const { repo, name, folder, machine } = project;
       const w = { id: `project-${repo}`, name, folder, machine, tabs: [] };
-      return { w, i, project, main: main?.w.id, kids: rows.length, spaceIds: rows.map(({ w }) => w.id), status: statusOf(rows) };
+      return { w, i, project, main: main?.w.id, kids: rows.length, spaceIds: rows.map(({ w }) => w.id), status: statusOf(rows), children: [] };
     };
     const sections = new Map();
     const out = [];
@@ -548,26 +550,55 @@ export default class Spaces extends View {
         continue;
       }
       const children = main ? [main, ...rows.filter((row) => row !== main)] : rows;
-      const siblings = member ? parent.children : out;
-      children.forEach((row, i) => siblings.push({
-        ...row, tree: true, parent: parent.w.id, last: i === children.length - 1,
+      for (const row of children) parent.children.push({
+        ...row, tree: true, parent: parent.w.id,
         label: row === main ? "Main worktree" : undefined,
         memberLabel: member?.label,
-      }));
+      });
     }
     if (JSON.stringify(projects) !== JSON.stringify(stored)) setShared("flocksmith.projects", projects);
     if (!tree) {
       for (const row of out.filter(({ project }) => project)) list.splice(row.i, 0, row);
       return list;
     }
-    return out.flatMap((row) => {
-      if (!row.projectGroup) return [row];
+    return this.orderHeadings(out).flatMap((row) => {
+      if (!row.children) return [row];
       const { children } = row;
       return [
-        { ...row, kids: children.length, status: statusOf(children) },
+        row.projectGroup ? { ...row, kids: children.length, status: statusOf(children) } : row,
         ...children.map((child, i) => ({ ...child, last: i === children.length - 1 })),
       ];
     });
+  }
+
+  orderHeadings(rows) {
+    const rank = new Map((shared(PROJECT_ORDER) ?? []).map((id, i) => [id, i]));
+    const byMachine = new Map();
+    for (const row of rows) {
+      if (!row.children) continue;
+      const machine = row.w.machine ?? null;
+      if (!byMachine.has(machine)) byMachine.set(machine, []);
+      byMachine.get(machine).push(row);
+    }
+    this.headings = new Map();
+    for (const [machine, headings] of byMachine) {
+      headings.sort((a, b) => (rank.get(a.w.id) ?? rank.size) - (rank.get(b.w.id) ?? rank.size));
+      this.headings.set(machine, headings.map(({ w }) => w.id));
+      byMachine.set(machine, headings.values());
+    }
+    // Keep standalone spaces in their own slots.
+    return rows.map((row) => row.children ? byMachine.get(row.w.machine ?? null).next().value : row);
+  }
+
+  moveHeading(ids, from, to, after) {
+    const reordered = ids.filter((id) => id !== from);
+    reordered.splice(reordered.indexOf(to) + Number(after), 0, from);
+    if (reordered.every((id, index) => id === ids[index])) return;
+    // Preserve positions for projects that are hidden and headings on other machines.
+    const visible = new Set(ids);
+    const all = new Set([...(shared(PROJECT_ORDER) ?? []), ...ids]);
+    const next = reordered.values();
+    setShared(PROJECT_ORDER, [...all].map((id) => visible.has(id) ? next.next().value : id));
   }
 
   groupSection(sections, out, group, project, i) {
@@ -610,6 +641,8 @@ export default class Spaces extends View {
     this.seen = [];
     const draw = (rows, offset, machineFolded = false) => {
       const items = [];
+      const { target, after } = this.projectDrag ?? {};
+      let dropAt = -1;
       for (const r of rows) {
         const hidden = machineFolded || (!collapsed && this.spaceFolded.has(r.parent));
         const space = !r.project && !r.projectGroup;
@@ -619,9 +652,14 @@ export default class Spaces extends View {
         if (collapsed) items.push(this.compact(r, t));
         else {
           items.push(this.row(r, t));
+          if (r.w.id === target) dropAt = items.length - 1;
           if (space && this.options.spaces_tree !== false) items.push(...this.contents(r, t, offset + items.length));
+          if (after && r.parent === target) dropAt = items.length - 1;
         }
       }
+      if (dropAt >= 0) items[dropAt].child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+        .when(after, (line) => line.bottom(0))
+        .when(!after, (line) => line.top(0)));
       return items;
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -826,6 +864,11 @@ export default class Spaces extends View {
     const { w, i, g, tree, last, status, kids, project, projectGroup, memberLabel, label = g?.linked ? g.branch : w.name } = row;
     const heading = project || projectGroup;
     const height = rowHeight({ tree });
+    const machine = w.machine ?? null;
+    const ids = heading && !tree && this.options.spaces_tree !== false ? this.headings.get(machine) : null;
+    const draggable = ids?.length > 1;
+    const drag = this.projectDrag;
+    const activate = (cx) => kids ? this.toggleFold(w.id, cx) : this.openMain(project);
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -851,8 +894,38 @@ export default class Spaces extends View {
           .when(fromIndex > i, line => line.top(0)),
       ))
       .when(heading, (el) => el.cursor_pointer()
-        .when(!kids, (el) => el.tooltip("Open main worktree"))
-        .on_click((_e, cx) => kids ? this.toggleFold(w.id, cx) : this.openMain(project)))
+        .when(!kids, (el) => el.tooltip("Open main worktree")))
+      .when(heading && !draggable, (el) => el.on_click((_e, cx) => activate(cx)))
+      .when(draggable, (el) => el.cursor_grab()
+        .when(drag?.id === w.id && drag.moved, (el) => el.cursor_grabbing().opacity(0.5))
+        .on_mouse_down("left", (e) => {
+          this.projectDrag = { id: w.id, machine, start: e.position, moved: false, target: null };
+        })
+        .on_mouse_move((e, cx) => {
+          const current = this.projectDrag;
+          if (!current?.moved || current.machine !== machine || current.id === w.id) return;
+          const after = e.local_position.y >= e.bounds.height / 2;
+          if (current.target === w.id && current.after === after) return;
+          current.target = w.id;
+          current.after = after;
+          cx.notify();
+        })
+        .on_hover((hovered, cx) => {
+          if (hovered || this.projectDrag?.target !== w.id) return;
+          this.projectDrag.target = null;
+          cx.notify();
+        })
+        .on_mouse_up("left", (e, cx) => {
+          const current = this.projectDrag;
+          if (!current) return;
+          this.projectDrag = null;
+          if (current.moved && current.machine === machine && current.id !== w.id && ids.includes(current.id)) {
+            this.moveHeading(ids, current.id, w.id, e.local_position.y >= e.bounds.height / 2);
+          } else if (!current.moved && current.id === w.id) {
+            activate(cx);
+          }
+          cx.notify();
+        }))
       .when(!heading, (el) => el.on_mouse_down("left", () => {
         this.pressed = w.id;
         this.over = w.id;
@@ -921,6 +994,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => {
+        if (this.projectDrag) return;
         cx.stop_propagation();
         this.toggleFold(id, cx);
       })
@@ -1037,6 +1111,7 @@ export default class Spaces extends View {
     this.options = layoutOptions();
     const t = theme();
     const collapsed = narrow();
+    if (collapsed || this.options.spaces_tree === false) this.projectDrag = null;
     const palette = SPACE_COLORS;
     const sp = spaces();
     const ps = panes();
@@ -1086,6 +1161,26 @@ export default class Spaces extends View {
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+        .on_window_mouse_move((e, cx) => {
+          const drag = this.projectDrag;
+          if (!drag) return;
+          if (e.pressed_button !== "left") {
+            this.projectDrag = null;
+          } else if (!drag.moved && Math.hypot(e.position.x - drag.start.x, e.position.y - drag.start.y) >= 4) {
+            drag.moved = true;
+          } else return;
+          cx.notify();
+        })
+        .on_window_mouse_up("left", (_e, cx) => {
+          const drag = this.projectDrag;
+          if (!drag) return;
+          // Window observers run before the row can handle its drop.
+          cx.timer.after(0, (cx) => {
+            if (this.projectDrag !== drag) return;
+            this.projectDrag = null;
+            cx.notify();
+          });
+        })
         .children(list));
   }
 }
