@@ -43,9 +43,6 @@ function items(p) {
   if (p.project) {
     const { repo, name, named, folder, machine } = p.project;
     const { main, spaceIds } = p;
-    const folders = (shared("project-spaces.folders") ?? []).filter((entry) => entry.machine === (machine ?? null));
-    const currentFolder = folders.find((entry) => entry.repos.includes(repo));
-    const file = (id) => `project-spaces.file-project:${JSON.stringify([repo, id])}`;
     const remove = `project-spaces.remove:${JSON.stringify([repo, spaceIds])}`;
     return [
       main ? { label: "New tab", icon: "plus", command: "tab.new", args: { space: main, folder } }
@@ -56,9 +53,6 @@ function items(p) {
       ] : []),
       ...(custom ? [{ label: "New worktree from prompt…", icon: "git-branch", apply: () => promptWorktree({ space: main, folder, machine }) },
         { label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
-      ...folders.filter((entry) => entry !== currentFolder)
-        .map((entry) => ({ label: `Move to ${entry.name}`, icon: "folder", command: file(entry.id) })),
-      ...(currentFolder ? [{ label: "Move out of folder", icon: "folder", command: file(null) }] : []),
       { label: "Remove from sidebar", icon: "x", separator: true, apply: () => {
         if (!spaceIds.length) return run(remove);
         openOverlay({
