@@ -32,17 +32,6 @@
       "label": "Sidebar actions",
       "description": "Create worktrees from prompts, manage agent titles, close child items, and copy folder paths.",
       "default": true
-    },
-    "default_agent": {
-      "kind": "choice",
-      "label": "Default agent",
-      "description": "Names and starts worktrees created from a prompt.",
-      "default": "opencode",
-      "choices": [
-        { "value": "opencode", "label": "OpenCode" },
-        { "value": "claude", "label": "Claude Code" },
-        { "value": "codex", "label": "Codex" }
-      ]
     }
   },
   "cloned_from": {

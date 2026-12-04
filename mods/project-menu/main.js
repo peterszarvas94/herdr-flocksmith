@@ -1,7 +1,8 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, InputState } from "gpui-base";
 import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
 import { PromptWorktree } from "./prompt-worktree.js";
+import { bindPromptPaste, promptInput } from "./prompt-input.js";
 
 function worktree(space, action) {
   openOverlay({
@@ -52,6 +53,7 @@ function items(p) {
 export default class ProjectMenu extends View {
   init(_props, cx) {
     const options = props() ?? {};
+    if (options.promptWorktree || options.rename) bindPromptPaste(cx);
     if (options.promptWorktree) {
       this.promptWorktree = new PromptWorktree(options, cx);
       return;
@@ -121,8 +123,7 @@ export default class ProjectMenu extends View {
       .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().child(label);
     return v_flex().w_full().p(18).gap(12).bg(t.popover).text_color(t.foreground)
       .child(div().text_size(15).font_semibold().child("Rename title"))
-      .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(this.inputFocused ? t.accent : t.input)
-        .bg(t.background).text_size(12.8).text_color(t.foreground))
+      .child(promptInput(this.input, t, this.inputFocused ? t.accent : t.input, this.savingTitle))
       .when(Boolean(this.titleError), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.titleError)))
       .child(h_flex().gap(8).justify_end()
         .child(button("rename-cancel", "Cancel", false).cursor_pointer().hover((s) => s.opacity(0.88))
