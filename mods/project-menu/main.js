@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, hc, keys, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
+import { closeOverlay, hc, keys, layoutOptions, openOverlay, panes, props, run, shared, terminals, theme } from "herdr";
 
 function worktree(space, action) {
   openOverlay({
@@ -13,7 +13,9 @@ function worktree(space, action) {
 }
 
 function items(p) {
+  const custom = layoutOptions().sidebar_actions !== false;
   if (p.tab || p.pane || p.terminal) {
+    if (!custom) return [];
     const terminal = p.terminal && terminals().find((t) => t.address === p.terminal);
     const pane = p.pane || (p.terminal && !p.tab && panes().find((pane) => pane.terminal === p.terminal)?.pane);
     const close = p.tab ? { command: "tab.close", args: { id: p.tab } }
@@ -38,7 +40,7 @@ function items(p) {
       { label: "Open worktree", icon: "git-branch", apply: () => worktree(space, "open") },
     ] : []),
     ...(linked ? [{ label: "Remove worktree", icon: "git-branch", apply: () => worktree(space, "remove") }] : []),
-    ...(folder ? [{ label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
+    ...(custom && folder ? [{ label: "Copy folder path", icon: "folder", apply: (cx) => cx.write_to_clipboard(folder) }] : []),
     { label: "Close", icon: "x", command: "space.close", args: { id: space }, separator: true },
   ];
 }

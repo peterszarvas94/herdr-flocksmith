@@ -1,8 +1,8 @@
-# Nested Trees
+# Flocksmith
 
-Herdr's standard workspace with two trees in the sidebar: Spaces shows where your tabs and panes live, and Agents groups running agents by project so you can jump straight to them.
+Herdr's workspace with configurable sidebar trees, project icons, Git controls, and agent actions. Spaces shows where your tabs and panes live, and Agents groups running agents by project.
 
-![Nested Trees](preview.png)
+![Flocksmith](preview.png)
 
 ## What you see
 
@@ -13,6 +13,7 @@ Herdr's standard workspace with two trees in the sidebar: Spaces shows where you
 
 ## How it behaves
 
+- **Settings → Look** has five switches for Flocksmith: **Spaces tree**, **Project and worktree icons**, **Git controls**, **Agent organization**, and **Sidebar actions**. All are on by default.
 - Click a space, tab, or pane to go there. A chevron folds a parent branch. When focus moves to a hidden pane, unfold only the machine, checkout, worktree space, and tab on its path and scroll to the focused row.
 - When a descendant is blocked, a folded branch shows **Needs you**. This includes terminal-backed sub-agents even if they don't have a pane. Working agents use a spinner, done agents use a dot, and idle agents in the Agents list use a ring.
 - Clicking an agent with a pane focuses it. Clicking a sub-agent or unattached agent without a pane opens a peek. Herdr's **Keep** action can give it a tab.

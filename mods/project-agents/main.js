@@ -4,7 +4,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, exec, checking, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, exec, checking, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions } from "herdr";
 
 const base = (p) => p.replace(/\/+$/, "").split("/").pop();
 // Herdr's own worktrees live at <dir>/<repo>/<branch>: the repo is known before git answers.
@@ -220,6 +220,7 @@ export default class Agents extends View {
   }
 
   menu(address, cx) {
+    if (layoutOptions().sidebar_actions === false) return;
     cx.stop_propagation();
     openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { terminal: address } });
   }
@@ -266,7 +267,7 @@ export default class Agents extends View {
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
         .when(this.regenerating.has(k.address), (el) => el.child(this.titleActivity(t)))
         .child(div().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
-          .child(k.labels?.["nested-trees.title"] || k.name || k.template || k.program?.name || k.address)))
+          .child(this.agentTitles.get(k.address) || k.name || k.template || k.program?.name || k.address)))
       .when(Boolean(disclosure), (el) => el.child(disclosure))
       .child(this.status(t, { status: st }, compact));
   }
@@ -291,19 +292,23 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
-    const sort = sortOf();
+    const options = layoutOptions();
+    const organized = options.agent_organization !== false;
+    const sort = organized ? sortOf() : SORTS.find((s) => s.id === "grouped");
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.regenerating = new Set(shared("nested-trees.regenerating") ?? []);
-    const agentTitles = new Map(all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
+    const agentTitles = this.agentTitles = new Map(options.sidebar_actions === false ? []
+      : all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(list, now);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    const kidsOf = (a) => organized ? this.tree(all, a.address) : [];
+    const nested = new Set(collapsed ? [] : list.flatMap((a) => kidsOf(a).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
@@ -311,7 +316,7 @@ export default class Agents extends View {
     const byProject = sort.id === "project";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const mostUrgent = (a) => Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)));
+    const mostUrgent = (a) => Math.max(this.rank(a), ...kidsOf(a).map((s) => kidRank(s.t)));
     const urgency = new Map(list.map((a) => [a.address, mostUrgent(a)]));
     const rankOf = (a) => urgency.get(a.address) ?? mostUrgent(a);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
@@ -322,7 +327,7 @@ export default class Agents extends View {
     if (!byProject || collapsed) setAgentOrder(list.map((a) => a.address));
 
     const withKids = (a, i) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
+      const subs = collapsed ? [] : kidsOf(a);
       const r = row(a, i, subs);
       if (!subs.length || this.folded.has(a.address)) return [r];
       return [r, ...this.tree(all, a.address, [], true).map((s) => {
@@ -519,7 +524,7 @@ export default class Agents extends View {
         .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
-        .when(!open && !byPriority && top, (el) => el.child(this.status(t, { status: top })))
+        .when(organized && !open && !byPriority && top, (el) => el.child(this.status(t, { status: top })))
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim));
     };
     // agent.next / agent.prev follow the list as drawn.
@@ -546,7 +551,7 @@ export default class Agents extends View {
             .items_center()
             .justify_between()
             .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
-            .child(
+            .when(organized, (el) => el.child(
               div()
                 .id("ag-sort")
                 .text_size(11)
@@ -555,7 +560,7 @@ export default class Agents extends View {
                 .on_click(() => openOverlay({ mod: "project-agents", kind: "popup", width: 200, height: 172, props: { sortMenu: true } }))
                 .tooltip(`Sort agents: ${sort.label}`)
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
-            ),
+            )),
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>

@@ -1,5 +1,38 @@
 {
   "id": "root",
+  "title": "Flocksmith",
+  "options": {
+    "spaces_tree": {
+      "kind": "switch",
+      "label": "Spaces tree",
+      "description": "Nest worktrees, tabs, and panes. Navigate spaces in sidebar order.",
+      "default": true
+    },
+    "project_icons": {
+      "kind": "switch",
+      "label": "Project and worktree icons",
+      "description": "Use custom project icons and a Git branch icon for worktrees.",
+      "default": true
+    },
+    "git_controls": {
+      "kind": "switch",
+      "label": "Git controls",
+      "description": "Show branch and commit counts. Click the behind count to pull.",
+      "default": true
+    },
+    "agent_organization": {
+      "kind": "switch",
+      "label": "Agent organization",
+      "description": "Choose how to group agents, nest sub-agents, and see status on folded groups.",
+      "default": true
+    },
+    "sidebar_actions": {
+      "kind": "switch",
+      "label": "Sidebar actions",
+      "description": "Rename and regenerate agent titles, close child items, and copy folder paths.",
+      "default": true
+    }
+  },
   "cloned_from": {
     "name": "main",
     "version": "0.1.18"

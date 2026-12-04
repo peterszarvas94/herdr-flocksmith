@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
+import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, layoutOptions, nextCommand, props } from "herdr";
 import { ProjectIconPicker, ProjectIconMenu, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 import { regenerateTitle } from "./agent-title.js";
 
@@ -64,6 +64,7 @@ async function both(a, b) {
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const SPACE_COLORS = Object.keys(MARK);
 
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
@@ -170,10 +171,13 @@ export default class Spaces extends View {
       for (;;) {
         const command = await nextCommand();
         if (command.startsWith("regenerate:")) {
-          this.startTitleRequest(command.slice("regenerate:".length), cx);
+          if (layoutOptions().sidebar_actions !== false) this.startTitleRequest(command.slice("regenerate:".length), cx);
           continue;
         }
-        if (command === "next" || command === "prev") this.step(command === "next" ? 1 : -1);
+        if (command === "next" || command === "prev") {
+          if (layoutOptions().spaces_tree === false) run(`space.${command}`);
+          else this.step(command === "next" ? 1 : -1);
+        }
         cx.notify();
       }
     });
@@ -422,7 +426,7 @@ export default class Spaces extends View {
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }))
       .filter((r) => this.shown.has(r.w.id));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
+    const nested = (r) => this.options.spaces_tree !== false && r.g?.linked && mains.has(r.g.repo);
     const out = [];
     const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     for (const r of list) {
@@ -474,7 +478,10 @@ export default class Spaces extends View {
         if (hidden) continue;
         if (r.w.active) this.activeAt = offset + items.length;
         if (collapsed) items.push(this.compact(r, t));
-        else items.push(this.row(r, t), ...this.contents(r, t, offset + items.length + 1));
+        else {
+          items.push(this.row(r, t));
+          if (this.options.spaces_tree !== false) items.push(...this.contents(r, t, offset + items.length));
+        }
       }
       return items;
     };
@@ -530,7 +537,8 @@ export default class Spaces extends View {
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-          .when(folded && mine.some(({ w }) => this.spaceStatus(w) === "blocked"), (el) => el.child(needsYou(t)))
+          .when(this.options.spaces_tree !== false && folded && mine.some(({ w }) => this.spaceStatus(w) === "blocked"),
+            (el) => el.child(needsYou(t)))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -612,24 +620,24 @@ export default class Spaces extends View {
           .on_click((_e, cx) => this.pull(g, on, cx)).child(`\u2193${g.behind}`))));
   }
 
-  avatar(w, g, fill, t, tree) {
+  avatar(w, g, fill, t) {
+    const tile = h_flex().size(18).flex_none().items_center().justify_center();
+    if (this.options.project_icons !== false && g?.linked) {
+      return tile.child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim));
+    }
     const project = g?.repo ?? JSON.stringify([w.machine, "space", w.id]);
-    const icon = projectIcon(project);
-    return h_flex().id(`project-icon-${w.id}`).size(18).flex_none()
-      .rounded(5).overflow_hidden().items_center().justify_center()
-      .when(!tree && !icon, (el) => el.bg(fill))
+    const icon = this.options.project_icons === false ? null : projectIcon(project);
+    return tile.id(`project-icon-${w.id}`).rounded(5).overflow_hidden()
+      .when(!icon, (el) => el.bg(fill))
       .text_size(10.5).font_bold().text_color("#ffffff")
-      .tooltip("Right-click for icon and color")
-      .on_mouse_down("right", (_event, cx) => {
+      .when(this.options.project_icons !== false, (el) => el.tooltip("Right-click for icon and color").on_mouse_down("right", (_event, cx) => {
         cx.stop_propagation();
         openOverlay({
           mod: "project-spaces", kind: "popup", width: 264, height: 260,
-          props: { projectIconMenu: true, project, space: w.id, tree, label: g?.name || w.name, root: g?.top, folder: place(w, panes()), machine: w.machine, fill },
+          props: { projectIconMenu: true, project, space: w.id, label: g?.name || w.name, root: g?.top, folder: place(w, panes()), machine: w.machine, fill },
         });
-      })
-      .child(icon ? iconTile(icon, iconBackground(project), fill, 18) : tree
-        ? svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)
-        : spaceAvatar(w.name));
+      }))
+      .child(icon ? iconTile(icon, iconBackground(project), fill, 18) : spaceAvatar(w.name));
   }
 
   row({ w, i, g, tree, last, status, kids }, t) {
@@ -637,7 +645,7 @@ export default class Spaces extends View {
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
+    const color = this.options.project_icons === false ? SPACE_COLORS[i % SPACE_COLORS.length] : colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     return v_flex()
       .relative()
@@ -685,10 +693,11 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(tree, el => el.pl(27))
-          .child(this.avatar(w, g, fill, t, tree))
+          .child(this.avatar(w, g, fill, t))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w, t) : div().flex_1())
-          .when(w.tabs.length > 0 || kids > 0, (el) => el.child(this.foldButton(w.id, open, tree ? this.spaceStatus(w) : status, t))),
+          .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, w, t) : div().flex_1())
+          .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),
+            (el) => el.child(this.foldButton(w.id, open, tree ? this.spaceStatus(w) : status, t))),
       );
   }
 
@@ -755,10 +764,10 @@ export default class Spaces extends View {
         .when(on, (el) => el.bg(t.raised))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { cx.stop_propagation(); go(); })
-        .on_mouse_down("right", (_e, cx) => {
+        .when(this.options.sidebar_actions !== false, (el) => el.on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
           openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { ...menu, terminal: p?.terminal } });
-        })
+        }))
         .children(guides(lines, H, t))
         .child(p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim))
         .child(div().flex_shrink(0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
@@ -823,9 +832,10 @@ export default class Spaces extends View {
   render() {
     if (this.iconMenu) return this.iconMenu.render();
     if (this.iconPicker) return this.iconPicker.render();
+    this.options = layoutOptions();
     const t = theme();
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+    const palette = SPACE_COLORS;
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
@@ -841,7 +851,8 @@ export default class Spaces extends View {
     const all = terminals();
     this.blocked = blockedTerminals(all);
     this.regenerating = new Set(shared(REGENERATING) ?? []);
-    this.agentTitles = new Map(all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
+    this.agentTitles = new Map(this.options.sidebar_actions === false ? []
+      : all.map((terminal) => [terminal.address, terminal.labels?.["nested-trees.title"]]));
     this.blockedTabs = new Set();
     if (!collapsed) {
       for (const pane of panes()) {
