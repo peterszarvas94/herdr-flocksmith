@@ -163,7 +163,7 @@ export class PromptWorktree {
         const kind = /\b(fix|bug|repair|correct)\b/i.test(summary) ? "fix" : "feat";
         const suffix = ticket && (slug === ticket.toLowerCase() || slug.startsWith(`${ticket.toLowerCase()}-`))
           ? slug.slice(ticket.length + 1) : slug;
-        const name = ticket ? [ticket, suffix].filter(Boolean).join("-") : slug;
+        const name = [ticket, suffix].filter(Boolean).join("-").split("-").slice(0, 5).join("-");
         const branch = `${kind}/${name}`;
         const path = `${root}/${main.replace(/\\/g, "/").split("/").pop()}/${name}`;
         if (upstream.code === 0 && upstream.stdout.trim() !== ".") await git(["fetch", "--", upstream.stdout.trim()]);
