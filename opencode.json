@@ -1,0 +1,6 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [
+    { "action": "skill.use", "resource": "modern-web-guidance", "effect": "deny" }
+  ]
+}
