@@ -1129,8 +1129,8 @@ export default class Spaces extends View {
       const tabKey = `tab-${tab.id}`;
       const open = flat || !this.spaceFolded.has(tabKey);
       return [
-        line(tabKey, pad, tabLines, null, tab.named ? tab.name : `Tab ${tab.index}`, `${mine.length} panes`,
-          open ? status : null, shown && !open, goTab, { tab: tab.id }, flat ? null : this.foldButton(tabKey, open, status, t)),
+        ...(!flat ? [line(tabKey, pad, tabLines, null, tab.named ? tab.name : `Tab ${tab.index}`, `${mine.length} panes`,
+          open ? status : null, shown && !open, goTab, { tab: tab.id }, this.foldButton(tabKey, open, status, t))] : []),
         ...(open ? mine.map((p, k) => {
           const { name, more } = paneText(p, checkout);
           const lines = [...outer, ...(end ? [] : [{ x: own }]), { x: pad + 6, tick: 10, end: k === mine.length - 1 }];
