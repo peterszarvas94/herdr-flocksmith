@@ -20,7 +20,7 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 ## Settings
 
-Use the dropdown in **Spaces** or **Settings → Look → Spaces view**. **Default** shows one row per project, **Tree** nests worktrees, tabs, and panes, and **List** shows all the same rows at one level, including agents and panels. Turn **Agents panel** off to give Spaces the full sidebar list area, or **Keep empty projects** off to hide projects without open worktrees.
+Use the dropdown in **Spaces** or **Settings → Look → Spaces view**. **Default** shows one row per project, **Tree** nests worktrees, tabs, and panes, and **List** puts tabs, agents, and panels in one layer under each project, with the worktree branch on the right. Turn **Agents panel** off to give Spaces the full sidebar list area, or **Keep empty projects** off to hide projects without open worktrees.
 
 ## Project groups
 
