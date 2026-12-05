@@ -5,14 +5,15 @@
 // switch, right-click for its menu, drag to reorder.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, Button, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, theme, shared, setShared, watchFolder, window, layout, layoutOptions, nextCommand, props } from "herdr";
+import { v_flex, h_flex, Button, Popover, ScrollHandle } from "gpui-base";
+import { appHome, checking, spaces, machines, panes, terminals, focused, run, openOverlay, exec, hc, notify, readTextFile, theme, shared, setShared, watchFolder, window, layout, layoutOptions, nextCommand, props, writeTextFile } from "herdr";
 import { ProjectIconPicker, ProjectIconMenu, avatarColor, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 import { projectGroups, groupMember } from "./project-groups.js";
 import { regenerateTitle } from "./agent-title.js";
 
 const REGENERATING = "nested-trees.regenerating";
 const PROJECT_ORDER = "flocksmith.project-order";
+const spacesView = (options) => options.spaces_view ?? (options.spaces_tree === false ? "list" : "tree");
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -173,6 +174,9 @@ export default class Spaces extends View {
     this.pressed = null;
     this.over = null;
     this.projectDrag = null;
+    this.viewList = cx.focus_handle();
+    this.viewOpen = false;
+    if (!checking() && layout()?.options?.spaces_view) this.saveView();
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
@@ -204,7 +208,7 @@ export default class Spaces extends View {
           }
         }
         if (command === "next" || command === "prev") {
-          if (layoutOptions().spaces_tree === false) run(`space.${command}`);
+          if (spacesView(layoutOptions()) === "list") run(`space.${command}`);
           else this.step(command === "next" ? 1 : -1);
         }
         cx.notify();
@@ -472,7 +476,8 @@ export default class Spaces extends View {
   // The project outlives its spaces. Use Git's common directory and machine to
   // group them, even when the only open space is a linked worktree.
   ordered(sp, ps, colors, stored, collapsed) {
-    const tree = !collapsed && this.options.spaces_tree !== false;
+    const tree = !collapsed && this.view === "tree";
+    const projectsOnly = this.view === "default";
     const list = sp.flatMap((w, i) => {
       const key = where(w, ps);
       if (!this.shown.has(w.id) && !(key in this.git) && Date.now() - (this.born[w.id] ??= Date.now()) <= 1500) return [];
@@ -544,10 +549,15 @@ export default class Spaces extends View {
       } : known;
       if (!main && known?.named) project.name = known.name;
       projects[repo] = project;
-      if (!tree && rows.length) continue;
+      if (!tree && !projectsOnly && rows.length) continue;
       const member = tree && groupMember(this.groupMembers, repo);
       const parent = member ? this.groupSection(sections, out, member.group, project, index) : header(project, index, rows, main);
       if (!member) out.push(parent);
+      if (projectsOnly) {
+        parent.selection = rows.find(({ w }) => w.active)?.w.id ?? main?.w.id ?? lead?.w.id;
+        parent.w.active = rows.some(({ w }) => w.active);
+        continue;
+      }
       if (!rows.length) {
         if (member) parent.children.push({
           ...header(project, index, rows, main), label: "Main worktree", memberLabel: member.label, parent: parent.w.id, tree: true,
@@ -562,6 +572,7 @@ export default class Spaces extends View {
       });
     }
     if (JSON.stringify(projects) !== JSON.stringify(stored)) setShared("flocksmith.projects", projects);
+    if (projectsOnly) return this.orderHeadings(out);
     if (!tree) {
       for (const row of out.filter(({ project }) => project)) list.splice(row.i, 0, row);
       return list;
@@ -609,7 +620,7 @@ export default class Spaces extends View {
   projectDropArea(el, row, id, onMove, onUp) {
     const machine = row.w.machine ?? null;
     const target = row.parent ?? row.w.id;
-    const ids = this.options.spaces_tree !== false ? this.headings?.get(machine) : null;
+    const ids = this.view === "tree" ? this.headings?.get(machine) : null;
     const eligible = ids?.length > 1 && ids.includes(target);
     if (!eligible && !onUp) return el;
 
@@ -666,7 +677,7 @@ export default class Spaces extends View {
 
   revealFocus(rows) {
     const focus = focused();
-    const row = focus?.pane && rows.find(({ w }) => w.id === focus.space);
+    const row = focus?.pane && rows.find(({ w, spaceIds }) => w.id === focus.space || (this.view === "default" && spaceIds?.includes(focus.space)));
     if (!row) return false;
     const machine = row.w.machine ?? null;
     const path = JSON.stringify([machine, row.parent, focus.space, focus.tab, focus.pane]);
@@ -693,14 +704,14 @@ export default class Spaces extends View {
       for (const r of rows) {
         const hidden = machineFolded || (!collapsed && this.spaceFolded.has(r.parent));
         const space = !r.project && !r.projectGroup;
-        if (space) this.seen.push({ id: r.w.id, shown: !hidden });
+        if (space || r.selection) this.seen.push({ id: r.selection ?? r.w.id, shown: !hidden });
         if (hidden) continue;
         if (r.w.active) this.activeAt = offset + items.length;
         if (collapsed) items.push(this.compact(r, t));
         else {
           items.push(this.row(r, t));
           if (r.w.id === target) dropAt = items.length - 1;
-          if (space && this.options.spaces_tree !== false) items.push(...this.contents(r, t, offset + items.length));
+          if (space && this.view === "tree") items.push(...this.contents(r, t, offset + items.length));
           if (after && r.parent === target) dropAt = items.length - 1;
         }
       }
@@ -761,7 +772,7 @@ export default class Spaces extends View {
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-           .when(this.options.spaces_tree !== false && folded && mine.some(({ w, status }) => (status ?? this.spaceStatus(w)) === "blocked"),
+           .when(this.view !== "list" && folded && mine.some(({ w, status }) => (status ?? this.spaceStatus(w)) === "blocked"),
             (el) => el.child(needsYou(t)))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
@@ -912,10 +923,11 @@ export default class Spaces extends View {
     const heading = project || projectGroup;
     const height = rowHeight({ tree });
     const machine = w.machine ?? null;
-    const ids = heading && !tree && this.options.spaces_tree !== false ? this.headings.get(machine) : null;
+    const ids = heading && !tree && this.view === "tree" ? this.headings.get(machine) : null;
     const draggable = ids?.length > 1;
     const drag = this.projectDrag;
-    const activate = (cx) => kids ? this.toggleFold(w.id, cx) : this.openMain(project);
+    const activate = (cx) => row.selection ? run("space.select", { id: row.selection })
+      : kids ? this.toggleFold(w.id, cx) : this.openMain(project);
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -969,7 +981,7 @@ export default class Spaces extends View {
             .when(Boolean(memberLabel), (el) => el.min_w(0)).child(label))
           .when(Boolean(memberLabel), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(memberLabel)))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t, Boolean(memberLabel)) : div().flex_1())
-          .when(this.options.spaces_tree !== false && (w.tabs.length > 0 || kids > 0),
+          .when(this.view === "tree" && (w.tabs.length > 0 || kids > 0),
              (el) => el.child(this.foldButton(w.id, open, heading ? status : this.spaceStatus(w), t))),
       );
     if (heading) {
@@ -1127,20 +1139,88 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => project ? this.openMain(project) : run("space.select", { id: w.id }))
+      .on_click(() => project && !row.selection ? this.openMain(project) : run("space.select", { id: row.selection ?? w.id }))
       .on_mouse_down("right", () => this.menu(row))
       .when(project, (el) => el.tooltip(`Open ${w.name}`).child(div().text_color(t.muted).child(spaceAvatar(w.name))))
       .when(!project, (el) => el.child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
         .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status)))));
   }
 
+  async saveView(view) {
+    const file = `${appHome()}/settings.json`;
+    const name = shared("layout");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const raw = await readTextFile(file);
+        const settings = JSON.parse(raw ?? "{}");
+        const previous = settings.layouts?.[name];
+        // Carry over the old toggle when the new picker has no saved value.
+        const value = view ?? (previous?.spaces_view === undefined && previous?.spaces_tree === false ? "list" : undefined);
+        if (value === undefined || previous?.spaces_view === value) return;
+        if ([settings, settings.layouts ?? {}, previous ?? {}].some((entry) => !entry || typeof entry !== "object" || Array.isArray(entry))) {
+          throw new Error("Invalid layout settings");
+        }
+        settings.layouts = { ...settings.layouts, [name]: { ...previous, spaces_view: value } };
+        await writeTextFile(file, JSON.stringify(settings, null, 2) + "\n", raw);
+        return;
+      } catch (error) {
+        if (view && attempt === 2) notify({ title: "Couldn’t save Spaces view", body: String(error), level: "error" });
+      }
+    }
+  }
+
+  viewPicker(t) {
+    const choices = layout().options.spaces_view.choices;
+    const selected = choices.findIndex(({ value }) => value === this.view);
+    const show = (open, cx) => {
+      this.viewOpen = open;
+      if (open) this.viewHighlight = Math.max(0, selected);
+      cx.notify();
+    };
+    const choose = (index, cx) => {
+      if (!this.viewOpen) return;
+      show(false, cx);
+      this.saveView(choices[index].value);
+    };
+    const trigger = Button.new("spaces-view-trigger").h(26).px(6).gap(4).items_center().rounded(6)
+      .accessibility_label("Spaces view")
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .child(choices[selected]?.label ?? "Tree")
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(11));
+    const list = v_flex().id("spaces-view-list").role("list_box").track_focus(this.viewList)
+      .w(108).p(4).bg(t.popover).rounded(6).border_1().border_color(t.border).text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.key === "enter" || e.key === "space") {
+          cx.stop_propagation();
+          choose(this.viewHighlight, cx);
+          return;
+        }
+        const step = e.key === "down" ? 1 : e.key === "up" ? -1 : 0;
+        if (!step) return;
+        this.viewHighlight = (this.viewHighlight + step + choices.length) % choices.length;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .children(choices.map(({ value, label }, index) =>
+        h_flex().id(`spaces-view-${value}`).role("list_box_option").aria_selected(this.view === value)
+          .h(26).px(7).items_center().justify_between().rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+          .when(index === this.viewHighlight, (el) => el.bg(t.selected).aria_active_descendant())
+          .on_click((_e, cx) => choose(index, cx))
+          .child(label)
+          .when(this.view === value, (el) => el.child("✓"))));
+    return Popover.new("spaces-view").anchor("top_right")
+      .open(this.viewOpen).on_open_change(show).track_focus(this.viewList)
+      .trigger(trigger).content(list);
+  }
+
   render() {
     if (this.iconMenu) return this.iconMenu.render();
     if (this.iconPicker) return this.iconPicker.render();
     this.options = layoutOptions();
+    this.view = spacesView(this.options);
     const t = theme();
     const collapsed = narrow();
-    if (collapsed || this.options.spaces_tree === false) this.projectDrag = null;
+    if (collapsed || this.view !== "tree") this.projectDrag = null;
     const palette = SPACE_COLORS;
     const sp = spaces();
     const ps = panes();
@@ -1184,8 +1264,10 @@ export default class Spaces extends View {
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+        .child(h_flex().items_center().gap(2)
+          .when(!collapsed && layout()?.options?.spaces_view, (el) => el.child(this.viewPicker(t)))
+          .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+            .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14)))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
