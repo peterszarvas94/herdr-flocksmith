@@ -208,8 +208,7 @@ export default class Spaces extends View {
           }
         }
         if (command === "next" || command === "prev") {
-          if (spacesView(layoutOptions()) === "list") run(`space.${command}`);
-          else this.step(command === "next" ? 1 : -1);
+          this.step(command === "next" ? 1 : -1);
         }
         cx.notify();
       }
@@ -476,7 +475,7 @@ export default class Spaces extends View {
   // The project outlives its spaces. Use Git's common directory and machine to
   // group them, even when the only open space is a linked worktree.
   ordered(sp, ps, colors, stored, collapsed) {
-    const tree = !collapsed && this.view === "tree";
+    const expanded = !collapsed && this.view !== "default";
     const projectsOnly = this.view === "default";
     const list = sp.flatMap((w, i) => {
       const key = where(w, ps);
@@ -549,8 +548,8 @@ export default class Spaces extends View {
       } : known;
       if (!main && known?.named) project.name = known.name;
       projects[repo] = project;
-      if (!tree && !projectsOnly && rows.length) continue;
-      const member = tree && groupMember(this.groupMembers, repo);
+      if (!expanded && !projectsOnly && rows.length) continue;
+      const member = expanded && groupMember(this.groupMembers, repo);
       const parent = member ? this.groupSection(sections, out, member.group, project, index) : header(project, index, rows, main);
       if (!member) out.push(parent);
       if (projectsOnly) {
@@ -573,7 +572,7 @@ export default class Spaces extends View {
     }
     if (JSON.stringify(projects) !== JSON.stringify(stored)) setShared("flocksmith.projects", projects);
     if (projectsOnly) return this.orderHeadings(out);
-    if (!tree) {
+    if (!expanded) {
       for (const row of out.filter(({ project }) => project)) list.splice(row.i, 0, row);
       return list;
     }
@@ -620,7 +619,7 @@ export default class Spaces extends View {
   projectDropArea(el, row, id, onMove, onUp) {
     const machine = row.w.machine ?? null;
     const target = row.parent ?? row.w.id;
-    const ids = this.view === "tree" ? this.headings?.get(machine) : null;
+    const ids = this.view !== "default" ? this.headings?.get(machine) : null;
     const eligible = ids?.length > 1 && ids.includes(target);
     if (!eligible && !onUp) return el;
 
@@ -680,11 +679,12 @@ export default class Spaces extends View {
     const row = focus?.pane && rows.find(({ w, spaceIds }) => w.id === focus.space || (this.view === "default" && spaceIds?.includes(focus.space)));
     if (!row) return false;
     const machine = row.w.machine ?? null;
-    const path = JSON.stringify([machine, row.parent, focus.space, focus.tab, focus.pane]);
+    const path = JSON.stringify([this.view, machine, row.parent, focus.space, focus.tab, focus.pane]);
     // Let someone manually fold the active branch until focus actually moves.
     if (path === this.focusPath) return false;
     this.focusPath = path;
     if (this.folded.delete(machine)) localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+    if (this.view !== "tree") return true;
     let unfolded = false;
     for (const id of [row.parent, focus.space, `tab-${focus.tab}`]) {
       if (this.spaceFolded.delete(id)) unfolded = true;
@@ -702,7 +702,7 @@ export default class Spaces extends View {
       const { target, after } = this.projectDrag ?? {};
       let dropAt = -1;
       for (const r of rows) {
-        const hidden = machineFolded || (!collapsed && this.spaceFolded.has(r.parent));
+        const hidden = machineFolded || (this.view === "tree" && !collapsed && this.spaceFolded.has(r.parent));
         const space = !r.project && !r.projectGroup;
         if (space || r.selection) this.seen.push({ id: r.selection ?? r.w.id, shown: !hidden });
         if (hidden) continue;
@@ -711,7 +711,7 @@ export default class Spaces extends View {
         else {
           items.push(this.row(r, t));
           if (r.w.id === target) dropAt = items.length - 1;
-          if (space && this.view === "tree") items.push(...this.contents(r, t, offset + items.length));
+          if (space && this.view !== "default") items.push(...this.contents(r, t, offset + items.length));
           if (after && r.parent === target) dropAt = items.length - 1;
         }
       }
@@ -923,11 +923,18 @@ export default class Spaces extends View {
     const heading = project || projectGroup;
     const height = rowHeight({ tree });
     const machine = w.machine ?? null;
-    const ids = heading && !tree && this.view === "tree" ? this.headings.get(machine) : null;
+    const flat = this.view === "list";
+    const ids = heading && !tree && this.view !== "default" ? this.headings.get(machine) : null;
     const draggable = ids?.length > 1;
     const drag = this.projectDrag;
-    const activate = (cx) => row.selection ? run("space.select", { id: row.selection })
-      : kids ? this.toggleFold(w.id, cx) : this.openMain(project);
+    const activate = (cx) => {
+      if (row.selection) run("space.select", { id: row.selection });
+      else if (flat && kids) {
+        const id = row.main ?? row.spaceIds?.[0] ?? row.children.find(({ w }) => w.tabs.length > 0)?.w.id;
+        if (id) run("space.select", { id });
+      } else if (kids) this.toggleFold(w.id, cx);
+      else this.openMain(project);
+    };
     const on = w.active;
     const open = !this.spaceFolded.has(w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -966,12 +973,12 @@ export default class Spaces extends View {
       }))
       .when(!projectGroup, (el) => el.on_mouse_down("right", () => this.menu(row)))
       .when(projectGroup && this.options.project_icons !== false, (el) => el.on_mouse_down("right", () => this.editIcon(row, fill)))
-      .when(tree, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], g?.linked ? null : height, t)))
+      .when(tree && !flat, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], g?.linked ? null : height, t)))
       .child(
         h_flex()
           .gap(memberLabel ? 6 : 9)
           .items_center()
-          .when(tree, el => el.pl(27))
+          .when(tree && !flat, el => el.pl(27))
           .child(this.avatar(row, fill, t))
           .child(div().flex_initial().min_w(SIDE_MIN).text_color(project && !kids ? t.muted : t.foreground)
             .when(g?.linked, (el) => el.whitespace_normal())
@@ -1050,7 +1057,8 @@ export default class Spaces extends View {
   // that pane's program. Click goes there.
   contents(r, t, offset) {
     const { w, tree } = r;
-    if (this.spaceFolded.has(w.id)) return [];
+    const flat = this.view === "list";
+    if (!flat && this.spaceFolded.has(w.id)) return [];
     const checkout = tree && r.g ? base(r.g.top) : w.name;
     const byTab = this.panesByTab ?? new Map();
     const P = 8; // Space row padding.
@@ -1062,16 +1070,17 @@ export default class Spaces extends View {
     let index = offset;
     const line = (id, left, lines, p, name, more, status, on, go, menu, fold = null) => {
       const regenerating = this.regenerating.has(p?.terminal);
+      const icon = p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim);
       if (on) this.activeAt = index;
       index++;
       const el = h_flex()
         .relative()
         .id(id)
-        .pl(left)
+        .pl(flat ? P : left)
         .pr(8)
         .h(24)
         .flex_none()
-        .gap(7)
+        .gap(flat ? 9 : 7)
         .items_center()
         .rounded(6)
         .text_size(12.5)
@@ -1083,8 +1092,8 @@ export default class Spaces extends View {
           cx.stop_propagation();
           openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { ...menu, terminal: p?.terminal } });
         }))
-        .children(guides(lines, H, t))
-        .child(p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim))
+        .when(!flat, (el) => el.children(guides(lines, H, t)))
+        .child(flat ? h_flex().w(18).flex_none().justify_center().child(icon) : icon)
         .child(div().flex_shrink(0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
         .when(regenerating, (el) => el.child(div().flex_none().loop("opacity", { from: 1, to: 0.55, period: 900 })
           .child(svg("mods/project-spaces/title-pending.svg").size(14).text_color(t.working))))
@@ -1111,10 +1120,10 @@ export default class Spaces extends View {
         return [line(`tab-${tab.id}`, pad, tabLines, lead, tab.named ? tab.name : name, title || detail, status, shown, goTab, { tab: tab.id })];
       }
       const tabKey = `tab-${tab.id}`;
-      const open = !this.spaceFolded.has(tabKey);
+      const open = flat || !this.spaceFolded.has(tabKey);
       return [
         line(tabKey, pad, tabLines, null, tab.named ? tab.name : `Tab ${tab.index}`, `${mine.length} panes`,
-          open ? status : null, shown && !open, goTab, { tab: tab.id }, this.foldButton(tabKey, open, status, t)),
+          open ? status : null, shown && !open, goTab, { tab: tab.id }, flat ? null : this.foldButton(tabKey, open, status, t)),
         ...(open ? mine.map((p, k) => {
           const { name, more } = paneText(p, checkout);
           const lines = [...outer, ...(end ? [] : [{ x: own }]), { x: pad + 6, tick: 10, end: k === mine.length - 1 }];
@@ -1220,7 +1229,7 @@ export default class Spaces extends View {
     this.view = spacesView(this.options);
     const t = theme();
     const collapsed = narrow();
-    if (collapsed || this.view !== "tree") this.projectDrag = null;
+    if (collapsed || this.view === "default") this.projectDrag = null;
     const palette = SPACE_COLORS;
     const sp = spaces();
     const ps = panes();
