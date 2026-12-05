@@ -685,9 +685,10 @@ export default class Spaces extends View {
     if (path === this.focusPath) return false;
     this.focusPath = path;
     if (this.folded.delete(machine)) localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-    if (this.view !== "tree") return true;
+    if (this.view === "default") return true;
     let unfolded = false;
-    for (const id of [row.parent, focus.space, `tab-${focus.tab}`]) {
+    const parents = this.view === "tree" ? [row.parent, focus.space, `tab-${focus.tab}`] : [row.parent];
+    for (const id of parents) {
       if (this.spaceFolded.delete(id)) unfolded = true;
     }
     if (unfolded) localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
@@ -703,7 +704,7 @@ export default class Spaces extends View {
       const { target, after } = this.projectDrag ?? {};
       let dropAt = -1;
       for (const r of rows) {
-        const hidden = machineFolded || (this.view === "tree" && !collapsed && this.spaceFolded.has(r.parent));
+        const hidden = machineFolded || (!collapsed && this.spaceFolded.has(r.parent));
         const space = !r.project && !r.projectGroup;
         if (space || r.selection) this.seen.push({ id: r.selection ?? r.w.id, shown: !hidden });
         if (hidden) continue;
@@ -932,9 +933,7 @@ export default class Spaces extends View {
     const drag = this.projectDrag;
     const activate = (cx) => {
       if (row.selection) run("space.select", { id: row.selection });
-      else if (flat && kids) {
-        run("space.select", { id: row.main ?? row.spaceIds[0] });
-      } else if (kids) this.toggleFold(w.id, cx);
+      else if (kids) this.toggleFold(w.id, cx);
       else this.openMain(project);
     };
     const on = w.active;
@@ -990,7 +989,7 @@ export default class Spaces extends View {
             .when(Boolean(memberLabel), (el) => el.min_w(0)).child(label))
           .when(Boolean(memberLabel), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(memberLabel)))
           .child(g && this.options.git_controls !== false ? this.gitTail(g, tree, { ...w, name: label }, t, Boolean(memberLabel)) : div().flex_1())
-          .when(this.view === "tree" && (w.tabs.length > 0 || kids > 0),
+          .when((this.view === "tree" && w.tabs.length > 0) || (this.view !== "default" && kids > 0),
              (el) => el.child(this.foldButton(w.id, open, heading ? status : this.spaceStatus(w), t))),
       );
     if (heading) {
