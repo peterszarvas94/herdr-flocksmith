@@ -27,14 +27,11 @@ function selectionItems(selection, confirm) {
   const name = `project-spaces.close-selection:${JSON.stringify(targets)}`;
   const close = { label: "Close", icon: "x" };
   if (!confirm) return [{ ...close, command: name }];
-  return [{ ...close, apply: () => openOverlay({
-    mod: "confirm", kind: "dialog", width: 420, height: 150,
-    props: {
-      title: `Close ${targets.length === 1 ? "selected item" : `${targets.length} selected items`}?`,
-      detail: "This ends any terminals in the selected rows.",
-      command: { name },
-    },
-  }) }];
+  return [{ ...close, confirm: {
+    title: `Close ${targets.length === 1 ? "selected item" : `${targets.length} selected items`}?`,
+    detail: "This ends any terminals in the selected rows.",
+    command: { name },
+  } }];
 }
 
 function items(p) {
@@ -137,7 +134,10 @@ export default class ProjectMenu extends View {
 
   choose(item, cx) {
     if (!item) return;
-    if (item.command) {
+    if (item.confirm) {
+      closeOverlay(props().overlay);
+      openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 150, props: item.confirm });
+    } else if (item.command) {
       closeOverlay(props().overlay);
       run(item.command, item.args);
     } else {
