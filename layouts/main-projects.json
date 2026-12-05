@@ -3,11 +3,15 @@
   "title": "flocksmith",
   "preview": "mods/project-spaces/layout-preview.svg",
   "options": {
-    "spaces_tree": {
-      "kind": "switch",
-      "label": "Spaces tree",
-      "description": "Group worktrees by project and show their tabs and panes.",
-      "default": true
+    "spaces_view": {
+      "kind": "choice",
+      "label": "Spaces view",
+      "default": "tree",
+      "choices": [
+        { "value": "default", "label": "Default" },
+        { "value": "tree", "label": "Tree" },
+        { "value": "list", "label": "List" }
+      ]
     },
     "keep_empty_projects": {
       "kind": "switch",

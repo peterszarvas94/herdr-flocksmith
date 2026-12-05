@@ -20,7 +20,7 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 ## Settings
 
-Open **Settings → Look** while flocksmith is active. Turn **Agents panel** off to give Spaces the full sidebar list area. Turn **Spaces tree** off for a flat list, or **Keep empty projects** off to hide projects without open worktrees. Project and worktree icons, Git controls, agent organization, and sidebar actions have their own switches. All are on by default.
+Use the dropdown in **Spaces** or **Settings → Look → Spaces view**. **Default** shows one row per project, **Tree** shows nested worktrees, tabs, and panes, and **List** shows each worktree on its own row. Turn **Agents panel** off to give Spaces the full sidebar list area, or **Keep empty projects** off to hide projects without open worktrees.
 
 ## Project groups
 
