@@ -20,10 +20,28 @@ function promptWorktree(source) {
   });
 }
 
+function selectionItems(selection, confirm) {
+  const targets = selection.filter((row) => row.project ? row.spaceIds.length : row.space);
+  if (!targets.length) return [];
+
+  const name = `project-spaces.close-selection:${JSON.stringify(targets)}`;
+  const close = { label: "Close", icon: "x" };
+  if (!confirm) return [{ ...close, command: name }];
+  return [{ ...close, apply: () => openOverlay({
+    mod: "confirm", kind: "dialog", width: 420, height: 150,
+    props: {
+      title: `Close ${targets.length === 1 ? "selected item" : `${targets.length} selected items`}?`,
+      detail: "This ends any terminals in the selected rows.",
+      command: { name },
+    },
+  }) }];
+}
+
 function items(p) {
   const options = layoutOptions();
   const custom = options.sidebar_actions !== false;
   const confirmed = options.confirm_sidebar_close === false;
+  if (p.selection) return selectionItems(p.selection, !confirmed);
   if (p.tab || p.pane || p.terminal) {
     if (!custom) return [];
     const terminal = p.terminal && terminals().find((t) => t.address === p.terminal);

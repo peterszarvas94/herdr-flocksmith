@@ -10,6 +10,7 @@ import { appHome, checking, spaces, machines, panes, terminals, focused, run, op
 import { ProjectIconPicker, ProjectIconMenu, avatarColor, projectIcon, iconTile, iconBackground } from "./project-icons.js";
 import { projectGroups, groupMember } from "./project-groups.js";
 import { regenerateTitle } from "./agent-title.js";
+import { closeSelection } from "./close-selection.js";
 
 const REGENERATING = "nested-trees.regenerating";
 const PROJECT_ORDER = "flocksmith.project-order";
@@ -175,6 +176,10 @@ export default class Spaces extends View {
     this.pressed = null;
     this.over = null;
     this.projectDrag = null;
+    this.selectedRows = new Set();
+    this.visibleRows = new Map();
+    this.selectionAnchor = null;
+    this.selectionPress = null;
     this.viewList = cx.focus_handle();
     this.viewOpen = false;
     if (!checking() && layout()?.options?.spaces_view) this.saveView();
@@ -196,6 +201,16 @@ export default class Spaces extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
+        if (command.startsWith("close-selection:")) {
+          let targets;
+          try { targets = JSON.parse(command.slice("close-selection:".length)); } catch { continue; }
+          if (closeSelection(targets)) {
+            this.selectedRows.clear();
+            this.selectionAnchor = null;
+          }
+          cx.notify();
+          continue;
+        }
         if (command.startsWith("regenerate:")) {
           if (layoutOptions().sidebar_actions !== false) this.startTitleRequest(command.slice("regenerate:".length), cx);
           continue;
@@ -695,6 +710,66 @@ export default class Spaces extends View {
     return true;
   }
 
+  selectionModifier(event) {
+    return event.modifiers.control || (event.modifiers.platform && window()?.platform === "macos");
+  }
+
+  clearSelection(id, cx) {
+    this.selectionAnchor = this.visibleRows.has(id) ? id : null;
+    if (this.selectedRows.size) {
+      this.selectedRows.clear();
+      cx.notify();
+    }
+  }
+
+  selectOnPress(id, event, cx) {
+    this.selectionPress = null;
+    const additive = this.selectionModifier(event);
+    if ((!additive && !event.modifiers.shift) || !this.visibleRows.has(id)) return false;
+    this.selectionPress = id;
+    if (event.modifiers.shift) {
+      const order = [...this.visibleRows.keys()];
+      const at = order.indexOf(id);
+      const anchor = order.indexOf(this.selectionAnchor);
+      const start = anchor === -1 ? at : anchor;
+      const range = order.slice(Math.min(start, at), Math.max(start, at) + 1);
+      this.selectedRows = new Set(additive ? [...this.selectedRows, ...range] : range);
+      if (anchor === -1) this.selectionAnchor = id;
+    } else {
+      this.selectionAnchor = id;
+      if (!this.selectedRows.delete(id)) this.selectedRows.add(id);
+    }
+    cx.stop_propagation();
+    cx.notify();
+    return true;
+  }
+
+  selectionMenu(id, event, cx) {
+    if (event.modifiers.control && window()?.platform === "macos") return this.selectOnPress(id, event, cx);
+    if (!this.selectedRows.has(id)) {
+      this.clearSelection(id, cx);
+      return false;
+    }
+    const selection = [...this.visibleRows].filter(([key]) => this.selectedRows.has(key)).map(([, target]) => target);
+    if (!selection.some((target) => target.space || target.spaceIds?.length)) return false;
+    cx.stop_propagation();
+    openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 100, props: { selection } });
+    return true;
+  }
+
+  selectionStyle(el, id, t) {
+    return el.when(this.selectedRows.has(id), (el) => el.bg(t.selected)
+      .child(div().absolute().left(0).top(2).bottom(2).w(2).rounded(1).bg(t.accent)));
+  }
+
+  spaceTarget(row) {
+    if (row.project) return { project: true, spaceIds: row.spaceIds };
+    if (row.projectGroup) {
+      return { project: true, spaceIds: row.children.flatMap((child) => child.project ? child.spaceIds : [child.w.id]) };
+    }
+    return { space: row.w.id };
+  }
+
   // The rows, under a header per machine once one isn't this computer.
   grouped(rows, t, collapsed) {
     this.focusMoved = this.revealFocus(rows);
@@ -709,9 +784,12 @@ export default class Spaces extends View {
         if (space || r.selection) this.seen.push({ id: r.selection ?? r.w.id, shown: !hidden });
         if (hidden) continue;
         if (r.w.active) this.activeAt = offset + items.length;
-        if (collapsed) items.push(this.compact(r, t));
-        else {
+        if (collapsed) {
+          this.visibleRows.set(r.w.id, this.spaceTarget(r));
+          items.push(this.compact(r, t));
+        } else {
           if (!(this.view === "list" && r.tree && r.w.tabs.length)) {
+            this.visibleRows.set(r.w.id, this.spaceTarget(r));
             items.push(this.row(r, t));
             if (r.w.id === target) dropAt = items.length - 1;
           }
@@ -915,7 +993,8 @@ export default class Spaces extends View {
     return tile.id(`project-icon-${w.id}`).rounded(5).overflow_hidden()
       .when(!icon, (el) => el.bg(fill))
       .text_size(10.5).font_bold().text_color("#ffffff")
-      .when(this.options.project_icons !== false, (el) => el.tooltip("Right-click for icon and color").on_mouse_down("right", (_event, cx) => {
+      .when(this.options.project_icons !== false, (el) => el.tooltip("Right-click for icon and color").on_mouse_down("right", (event, cx) => {
+        if (this.selectionMenu(w.id, event, cx)) return;
         cx.stop_propagation();
         this.editIcon(row, fill);
       }))
@@ -962,18 +1041,25 @@ export default class Spaces extends View {
       ))
       .when(heading, (el) => el.cursor_pointer()
         .when(!kids, (el) => el.tooltip("Open main worktree")))
-      .when(heading && !draggable, (el) => el.on_click((_e, cx) => activate(cx)))
-      .when(draggable, (el) => el.cursor_grab()
-        .when(drag?.id === w.id && drag.moved, (el) => el.cursor_grabbing().opacity(0.5))
-        .on_mouse_down("left", (e) => {
-          this.projectDrag = { id: w.id, machine, start: e.position, moved: false, target: null };
-        }))
-      .when(!heading, (el) => el.on_mouse_down("left", () => {
-        this.pressed = w.id;
-        this.over = w.id;
+      .when(heading && !draggable, (el) => el.on_click((_e, cx) => {
+        if (this.selectionPress !== w.id) activate(cx);
       }))
-      .when(!projectGroup, (el) => el.on_mouse_down("right", () => this.menu(row)))
-      .when(projectGroup && this.options.project_icons !== false, (el) => el.on_mouse_down("right", () => this.editIcon(row, fill)))
+      .when(draggable, (el) => el.cursor_grab()
+        .when(drag?.id === w.id && drag.moved, (el) => el.cursor_grabbing().opacity(0.5)))
+      .on_mouse_down("left", (e, cx) => {
+        if (this.selectOnPress(w.id, e, cx)) return;
+        this.clearSelection(w.id, cx);
+        if (draggable) this.projectDrag = { id: w.id, machine, start: e.position, moved: false, target: null };
+        if (!heading) {
+          this.pressed = w.id;
+          this.over = w.id;
+        }
+      })
+      .on_mouse_down("right", (event, cx) => {
+        if (this.selectionMenu(w.id, event, cx)) return;
+        if (!projectGroup) this.menu(row);
+        else if (this.options.project_icons !== false) this.editIcon(row, fill);
+      })
       .when(tree && !flat, (el) => el.children(guides([{ x: 17, tick: 14, end: last }], g?.linked ? null : height, t)))
       .child(
         h_flex()
@@ -992,14 +1078,15 @@ export default class Spaces extends View {
           .when((this.view === "tree" && w.tabs.length > 0) || (this.view !== "default" && kids > 0),
              (el) => el.child(this.foldButton(w.id, open, heading ? status : this.spaceStatus(w), t))),
       );
+    const selectable = this.selectionStyle(el, w.id, t);
     if (heading) {
-      return this.projectDropArea(el, row, w.id, null, draggable ? (_e, cx) => {
+      return this.projectDropArea(selectable, row, w.id, null, draggable ? (_e, cx) => {
         if (this.projectDrag?.id !== w.id) return;
         this.projectDrag = null;
         activate(cx);
       } : null);
     }
-    return this.projectDropArea(el, row, w.id, (_e, cx) => {
+    return this.projectDropArea(selectable, row, w.id, (_e, cx) => {
       const source = spaces().find(s => s.id === this.pressed);
       const over = source && (source.machine ?? null) === machine ? w.id : null;
       if (this.pressed !== null && this.over !== over) {
@@ -1071,6 +1158,7 @@ export default class Spaces extends View {
     const H = 24;
     let index = offset;
     const line = (id, left, lines, p, name, more, status, on, go, menu, fold = null) => {
+      if (this.options.sidebar_actions !== false) this.visibleRows.set(id, { space: w.id, ...menu });
       const regenerating = this.regenerating.has(p?.terminal);
       const icon = p ? programIcon(p, t) : svg("mods/workspace-chrome/square.svg").size(12).flex_none().text_color(t.dim);
       if (on) this.activeAt = index;
@@ -1089,11 +1177,19 @@ export default class Spaces extends View {
         .cursor_pointer()
         .when(on, (el) => el.bg(t.raised))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click((_e, cx) => { cx.stop_propagation(); go(); })
-        .when(this.options.sidebar_actions !== false, (el) => el.on_mouse_down("right", (_e, cx) => {
+        .on_mouse_down("left", (e, cx) => this.selectOnPress(id, e, cx))
+        .on_click((_e, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { ...menu, terminal: p?.terminal } });
-        }))
+          if (this.selectionPress === id) return;
+          this.clearSelection(id, cx);
+          go();
+        })
+        .on_mouse_down("right", (e, cx) => {
+          if (this.selectionMenu(id, e, cx) || this.options.sidebar_actions === false) return;
+          cx.stop_propagation();
+          const target = menu.pane ? { pane: menu.pane } : menu;
+          openOverlay({ mod: "project-menu", kind: "popup", width: 200, height: 180, props: { ...target, terminal: p?.terminal } });
+        })
         .when(!flat, (el) => el.children(guides(lines, H, t)))
         .child(flat ? h_flex().w(18).flex_none().justify_center().child(icon) : icon)
         .child(div().flex_shrink(flat ? 1 : 0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
@@ -1106,10 +1202,14 @@ export default class Spaces extends View {
         .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
         .when(Boolean(worktreeLabel), (el) => el.child(div().flex_none().max_w(90).truncate().text_size(10.5).text_color(t.dim)
           .tooltip(worktreeLabel)
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(r); })
+          .on_mouse_down("right", (e, cx) => {
+            if (this.selectionMenu(id, e, cx)) return;
+            cx.stop_propagation();
+            this.menu(r);
+          })
           .child(worktreeLabel)))
         .when(Boolean(fold), (el) => el.child(fold));
-      return this.projectDropArea(el, r, id);
+      return this.projectDropArea(this.selectionStyle(el, id, t), r, id);
     };
     return w.tabs.flatMap((tab, n) => {
       const mine = byTab.get(tab.id) ?? [];
@@ -1136,7 +1236,7 @@ export default class Spaces extends View {
           const paneStatus = this.blocked.has(p.terminal) ? "blocked" : p.status;
           const title = p.program?.agent && this.agentTitles.get(p.terminal);
           return line(`pane-${p.pane}`, pad + 20, lines, p, name, title || more, paneStatus, shown && p.focused,
-            () => run("pane.focus", { pane: p.pane }), { pane: p.pane });
+            () => run("pane.focus", { pane: p.pane }), { tab: tab.id, pane: p.pane });
         }) : []),
       ];
     });
@@ -1144,7 +1244,7 @@ export default class Spaces extends View {
 
   compact(row, t) {
     const { w, i, project } = row;
-    return railCell(h_flex()
+    const el = h_flex()
       .id(`space-${w.id}`)
       .relative()
       .w(RAIL_CELL)
@@ -1154,11 +1254,18 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => project && !row.selection ? this.openMain(project) : run("space.select", { id: row.selection ?? w.id }))
-      .on_mouse_down("right", () => this.menu(row))
+      .on_mouse_down("left", (e, cx) => this.selectOnPress(w.id, e, cx))
+      .on_click((_e, cx) => {
+        if (this.selectionPress === w.id) return;
+        this.clearSelection(w.id, cx);
+        if (project && !row.selection) this.openMain(project);
+        else run("space.select", { id: row.selection ?? w.id });
+      })
+      .on_mouse_down("right", (e, cx) => { if (!this.selectionMenu(w.id, e, cx)) this.menu(row); })
       .when(project, (el) => el.tooltip(`Open ${w.name}`).child(div().text_color(t.muted).child(spaceAvatar(w.name))))
       .when(!project, (el) => el.child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-        .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status)))));
+        .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+    return railCell(this.selectionStyle(el, w.id, t));
   }
 
   async saveView(view) {
@@ -1267,7 +1374,10 @@ export default class Spaces extends View {
         if (this.blocked.has(pane.terminal)) this.blockedTabs.add(pane.tab);
       }
     }
+    this.visibleRows = new Map();
     const list = this.grouped(this.ordered(sp, ps, kept, projects, collapsed), t, collapsed);
+    for (const id of this.selectedRows) if (!this.visibleRows.has(id)) this.selectedRows.delete(id);
+    if (!this.visibleRows.has(this.selectionAnchor)) this.selectionAnchor = null;
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
     if (this.focusMoved || active !== this.revealed || this.activeAt !== this.revealedAt) {
