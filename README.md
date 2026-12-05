@@ -22,6 +22,10 @@ Requires Herdr desktop 0.1.20 or later. flocksmith uses Herdr's built-in theme, 
 
 Use the dropdown in **Spaces** or **Settings → Look → Spaces view**. **Default** shows one row per project, **Tree** nests worktrees, tabs, and panes, and **List** puts tabs, agents, and panels in one layer under each project, with the worktree branch on the right. Turn **Agents panel** off to give Spaces the full sidebar list area, or **Keep empty projects** off to hide projects without open worktrees.
 
+## Selecting rows
+
+In any Spaces view, Ctrl-click (or Command-click on macOS) to select separate rows. Shift-click selects a range of visible rows. Right-click a selected row and choose **Close** to close the selection.
+
 ## Project groups
 
 The **Spaces** tree can put several repositories under one collapsible heading per machine. Use each worktree’s own menu for Git actions. Right-click the group heading to change its icon or background independently of its member repos.
