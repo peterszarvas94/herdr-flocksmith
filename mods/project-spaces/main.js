@@ -13,6 +13,7 @@ import { regenerateTitle } from "./agent-title.js";
 
 const REGENERATING = "nested-trees.regenerating";
 const PROJECT_ORDER = "flocksmith.project-order";
+const PROJECT_CHILD_INDENT = 27;
 const spacesView = (options) => options.spaces_view ?? (options.spaces_tree === false ? "list" : "tree");
 
 function find(node, id) {
@@ -549,7 +550,7 @@ export default class Spaces extends View {
       if (!main && known?.named) project.name = known.name;
       projects[repo] = project;
       if (!expanded && !projectsOnly && rows.length) continue;
-      const member = expanded && groupMember(this.groupMembers, repo);
+      const member = expanded && this.view === "tree" && groupMember(this.groupMembers, repo);
       const parent = member ? this.groupSection(sections, out, member.group, project, index) : header(project, index, rows, main);
       if (!member) out.push(parent);
       if (projectsOnly) {
@@ -709,8 +710,10 @@ export default class Spaces extends View {
         if (r.w.active) this.activeAt = offset + items.length;
         if (collapsed) items.push(this.compact(r, t));
         else {
-          items.push(this.row(r, t));
-          if (r.w.id === target) dropAt = items.length - 1;
+          if (!(this.view === "list" && r.tree && r.w.tabs.length)) {
+            items.push(this.row(r, t));
+            if (r.w.id === target) dropAt = items.length - 1;
+          }
           if (space && this.view !== "default") items.push(...this.contents(r, t, offset + items.length));
           if (after && r.parent === target) dropAt = items.length - 1;
         }
@@ -930,8 +933,7 @@ export default class Spaces extends View {
     const activate = (cx) => {
       if (row.selection) run("space.select", { id: row.selection });
       else if (flat && kids) {
-        const id = row.main ?? row.spaceIds?.[0] ?? row.children.find(({ w }) => w.tabs.length > 0)?.w.id;
-        if (id) run("space.select", { id });
+        run("space.select", { id: row.main ?? row.spaceIds[0] });
       } else if (kids) this.toggleFold(w.id, cx);
       else this.openMain(project);
     };
@@ -978,7 +980,7 @@ export default class Spaces extends View {
         h_flex()
           .gap(memberLabel ? 6 : 9)
           .items_center()
-          .when(tree && !flat, el => el.pl(27))
+          .when(tree, el => el.pl(PROJECT_CHILD_INDENT))
           .child(this.avatar(row, fill, t))
           .child(div().flex_initial().min_w(SIDE_MIN).text_color(project && !kids ? t.muted : t.foreground)
             .when(g?.linked, (el) => el.whitespace_normal())
@@ -1060,6 +1062,7 @@ export default class Spaces extends View {
     const flat = this.view === "list";
     if (!flat && this.spaceFolded.has(w.id)) return [];
     const checkout = tree && r.g ? base(r.g.top) : w.name;
+    const worktreeLabel = flat && tree ? (r.g?.branch ?? r.label ?? w.name) : null;
     const byTab = this.panesByTab ?? new Map();
     const P = 8; // Space row padding.
     // The space's line runs under its avatar (P+9); a worktree's under its branch mark (P+33).
@@ -1076,7 +1079,7 @@ export default class Spaces extends View {
       const el = h_flex()
         .relative()
         .id(id)
-        .pl(flat ? P : left)
+        .pl(flat ? P + PROJECT_CHILD_INDENT : left)
         .pr(8)
         .h(24)
         .flex_none()
@@ -1094,7 +1097,7 @@ export default class Spaces extends View {
         }))
         .when(!flat, (el) => el.children(guides(lines, H, t)))
         .child(flat ? h_flex().w(18).flex_none().justify_center().child(icon) : icon)
-        .child(div().flex_shrink(0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
+        .child(div().flex_shrink(flat ? 1 : 0).max_w(130).truncate().text_color(on ? t.foreground : t.muted).child(name))
         .when(regenerating, (el) => el.child(div().flex_none().loop("opacity", { from: 1, to: 0.55, period: 900 })
           .child(svg("mods/project-spaces/title-pending.svg").size(14).text_color(t.working))))
         .when(Boolean(more), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim)
@@ -1102,6 +1105,10 @@ export default class Spaces extends View {
         .when(!more, (el) => el.child(div().flex_1()))
         .when(status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
         .when(status === "blocked" || status === "done", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
+        .when(Boolean(worktreeLabel), (el) => el.child(div().flex_none().max_w(90).truncate().text_size(10.5).text_color(t.dim)
+          .tooltip(worktreeLabel)
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(r); })
+          .child(worktreeLabel)))
         .when(Boolean(fold), (el) => el.child(fold));
       return this.projectDropArea(el, r, id);
     };
